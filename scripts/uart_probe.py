@@ -67,7 +67,8 @@ def main() -> int:
         return 2
 
     try:
-        ser = serial.Serial(args.port, args.baud, timeout=0.5)
+        # serial_for_url: igual que Serial con una ruta, y acepta loop:// (eco simulado, tests).
+        ser = serial.serial_for_url(args.port, args.baud, timeout=0.5)
     except (serial.SerialException, OSError) as exc:
         print(f"No se pudo abrir {args.port}: {exc}", file=sys.stderr)
         print(
@@ -80,6 +81,9 @@ def main() -> int:
         results.append(echo_round(ser, "antes"))
         if args.during:
             print(f"Ejecutando con el puerto abierto: {args.during}")
+            # Sin esto, con la salida en una tubería, lo impreso hasta aquí aparecía después de la
+            # salida de la orden y parecía que la carga había ocurrido antes del primer eco.
+            sys.stdout.flush()
             started = time.monotonic()
             proc = subprocess.run(shlex.split(args.during), check=False)
             elapsed = time.monotonic() - started
