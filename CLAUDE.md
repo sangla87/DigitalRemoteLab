@@ -7,7 +7,9 @@ exportan VHDL y probarán sus circuitos en una placa real vista por cámara. Tra
 ## Estado
 
 Ver el README ("Estado del proyecto"). Etapa 1 (cargar un `.bit` y fotografiar la placa, sin web)
-hecha y verificada con una Nexys 4 real (17/11/2026). Etapa 2 en diseño: ver `docs/etapa-2-diseno.md` (diseño aprobado; hecho: `portcheck` y `clock_gen`; `pins`, `wrapper` y `compiler` (escritos aquí; falta verificar `VivadoCompiler` con Vivado real: `docs/etapa-2-verificacion.md`); backend web escrito con simulados; falta verificarlo con hardware real).
+hecha y verificada con una Nexys 4 real (17/11/2026). Etapa 2 (compilar el VHDL de Digital con
+Vivado y web con vídeo): escrita según `docs/etapa-2-diseno.md` y verificada con Vivado, placa y
+cámara reales (09/12/2026, `docs/etapa-2-verificacion.md`); quedan decisiones de despliegue.
 
 ## Comandos
 
