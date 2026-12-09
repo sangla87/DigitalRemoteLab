@@ -7,7 +7,9 @@ exportan VHDL y probarán sus circuitos en una placa real vista por cámara. Tra
 ## Estado
 
 Ver el README ("Estado del proyecto"). Etapa 1 (cargar un `.bit` y fotografiar la placa, sin web)
-hecha y verificada con una Nexys 4 real (17/11/2026). Siguiente: etapa 2.
+hecha y verificada con una Nexys 4 real (17/11/2026). Etapa 2 (compilar el VHDL de Digital con
+Vivado y web con vídeo): escrita según `docs/etapa-2-diseno.md` y verificada con Vivado, placa y
+cámara reales (09/12/2026, `docs/etapa-2-verificacion.md`); quedan decisiones de despliegue.
 
 ## Comandos
 
@@ -27,6 +29,13 @@ drl doctor | drl devices | drl boards | drl info X.bit | drl program X.bit --sna
 - `camera.py`: captura JPEG con OpenCV (`Camera`); `FakeCamera` para tests.
 - `usb.py`: lista placas FTDI (con su serie) y cámaras leyendo sysfs.
 - `lab.py`: fachada que usarán la CLI y el futuro backend web.
+- `portcheck.py`: valida el VHDL de Digital (entidad `main`, puertos permitidos, librerías).
+- `pins.py`: pines por placa de los puertos del alumno (verificados contra los XDC maestros de Digilent).
+- `wrapper.py`: genera `drl_top.vhd` y el XDC para un diseño validado.
+- `compiler.py`: `VivadoCompiler` (batch, un directorio por compilación, tiempo máximo) y `FakeCompiler`.
+- `jobs.py`: cola de trabajos (un hilo; valida al enviar, compila, carga). `stream.py`: último fotograma de la cámara para el vídeo.
+- `web/`: app FastAPI (`create_app`), página estática; `drl serve` la arranca.
+- `hdl/wrapper/`: `clock_gen.vhd` (reloj 1 kHz / 1 Hz / 10 Hz / manual) y su testbench GHDL.
 - `hdl/test_board/`: diseño de prueba (VHDL, XDC por placa) y `scripts/build_test_bitstream.tcl`.
 
 ## Reglas
