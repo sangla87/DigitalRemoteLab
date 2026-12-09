@@ -174,11 +174,21 @@ def _cmd_serve(lab: Lab, args: argparse.Namespace) -> int:
         )
         return 1
     from digitalremotelab.camera import FakeCamera, OpenCVCamera
+    from digitalremotelab.controls import Controls, FakeTransport, SerialTransport
     from digitalremotelab.stream import CameraStream
 
     board = lab.config.board()
     camera = FakeCamera() if args.fake else OpenCVCamera(board.camera, keep_open=True)
-    app = create_app(lab, CameraStream(camera))
+    if args.fake:
+        transport = FakeTransport()
+    else:
+        transport = SerialTransport(board.uart) if board.uart else None
+        if transport is None:
+            print(
+                "Aviso: la placa no tiene 'uart' en lab.toml: sin controles virtuales.",
+                file=sys.stderr,
+            )
+    app = create_app(lab, CameraStream(camera), controls=Controls(transport))
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 

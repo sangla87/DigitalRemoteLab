@@ -11,10 +11,10 @@ hecha y verificada con una Nexys 4 real (17/11/2026). Etapa 2 (compilar el VHDL 
 Vivado y web con vídeo): escrita según `docs/etapa-2-diseno.md` y verificada con Vivado, placa y
 cámara reales (09/12/2026, `docs/etapa-2-verificacion.md`); quedan decisiones de despliegue.
 
-Etapa 3 (controles virtuales por UART) en preparación en la rama `etapa-3`: ver
-`docs/etapa-3-diseno.md` (propuesta) y `docs/etapa-3-verificacion-uart.md` (comprobación previa en
-el servidor; hecha el 09/12/2026 salvo la reconexión del USB: UART = canal B `if01`, JTAG = canal A
-`if00`, y funcionan a la vez). No escribas el código de los controles hasta que se apruebe el diseño.
+Etapa 3 (controles virtuales por UART) en la rama `etapa-3`: diseño aprobado
+(`docs/etapa-3-diseno.md`), UART comprobada con la Nexys 4 (`docs/etapa-3-verificacion-uart.md`:
+canal B `if01` = UART, canal A `if00` = JTAG, a la vez) y código escrito con hardware simulado.
+Falta verificarla con Vivado, placa y cámara reales: `docs/etapa-3-verificacion.md`.
 
 ## Comandos
 
@@ -38,10 +38,12 @@ drl doctor | drl devices | drl boards | drl info X.bit | drl program X.bit --sna
 - `pins.py`: pines por placa de los puertos del alumno (verificados contra los XDC maestros de Digilent).
 - `wrapper.py`: genera `drl_top.vhd` y el XDC para un diseño validado.
 - `compiler.py`: `VivadoCompiler` (batch, un directorio por compilación, tiempo máximo) y `FakeCompiler`.
+- `controls.py`: controles virtuales (estado, trama por UART, `SerialTransport`/`FakeTransport`).
 - `jobs.py`: cola de trabajos (un hilo; valida al enviar, compila, carga). `stream.py`: último fotograma de la cámara para el vídeo.
 - `web/`: app FastAPI (`create_app`), página estática; `drl serve` la arranca.
 - `hdl/uart/`: `uart_rx.vhd`, `uart_tx.vhd` (115200 8N1) y su testbench. `hdl/uart_test/`: diseño de eco para la placa.
-- `hdl/wrapper/`: `clock_gen.vhd` (reloj 1 kHz / 1 Hz / 10 Hz / manual) y su testbench GHDL.
+- `hdl/wrapper/`: `clock_gen.vhd` (reloj 1 kHz / 1 Hz / 10 Hz / manual), `ctrl_rx.vhd` (tramas UART →
+  controles) y sus testbenches GHDL. Con `hdl/uart/uart_rx.vhd` acompañan siempre al diseño.
 - `hdl/test_board/`: diseño de prueba (VHDL, XDC por placa) y `scripts/build_test_bitstream.tcl`.
 
 ## Reglas

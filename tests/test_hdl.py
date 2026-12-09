@@ -119,3 +119,24 @@ def test_uart_probe_script_is_valid_python():
     import py_compile
 
     py_compile.compile(str(HDL.parent.parent / "scripts" / "uart_probe.py"), doraise=True)
+
+
+@pytest.mark.skipif(shutil.which("ghdl") is None, reason="GHDL no está instalado")
+def test_ctrl_rx_testbench_passes_in_ghdl(tmp_path):
+    wrapper = HDL.parent / "wrapper"
+    files = [
+        str(UART / "uart_rx.vhd"),
+        str(wrapper / "ctrl_rx.vhd"),
+        str(wrapper / "tb_ctrl_rx.vhd"),
+    ]
+
+    def run(command, *args):
+        cmd = ["ghdl", command, "--std=08", f"--workdir={tmp_path}", *args]
+        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+    assert run("-a", *files).returncode == 0
+    assert run("-e", "tb_ctrl_rx").returncode == 0
+    result = run("-r", "tb_ctrl_rx", "--stop-time=3ms")
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "banco de pruebas superado" in output

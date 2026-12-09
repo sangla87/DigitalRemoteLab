@@ -31,7 +31,16 @@ _LAB_KEYS = {
     "work_dir",
     "compile_timeout_s",
 }
-_BOARD_KEYS = {"id", "model", "ofl_board", "part_prefix", "ftdi_serial", "extra_args", "camera"}
+_BOARD_KEYS = {
+    "id",
+    "model",
+    "ofl_board",
+    "part_prefix",
+    "ftdi_serial",
+    "extra_args",
+    "camera",
+    "uart",
+}
 _CAMERA_KEYS = {"device", "width", "height", "warmup_frames", "jpeg_quality"}
 
 
@@ -56,6 +65,9 @@ class BoardConfig:
     model: str = DEFAULT_MODEL
     # Número de serie del chip FTDI de la placa; imprescindible con varias placas.
     ftdi_serial: str | None = None
+    # Ruta estable de la UART de la placa (canal B del FT2232, `...-if01-port0` en
+    # /dev/serial/by-id): por ella llegan los controles virtuales. Sin ella no hay controles.
+    uart: str | None = None
     # Argumentos extra para openFPGALoader (p. ej. ("--cable", "digilent_hs2")).
     extra_args: tuple[str, ...] = ()
     camera: CameraConfig = field(default_factory=CameraConfig)
@@ -153,6 +165,9 @@ def _parse_board(table: dict[str, Any], index: int, default_model: str) -> Board
     serial = table.get("ftdi_serial")
     if serial is not None:
         _expect(serial, str, f"{where}.ftdi_serial")
+    uart = table.get("uart")
+    if uart is not None:
+        _expect(uart, str, f"{where}.uart")
     extra = table.get("extra_args", [])
     _expect(extra, list, f"{where}.extra_args")
     for arg in extra:
@@ -166,6 +181,7 @@ def _parse_board(table: dict[str, Any], index: int, default_model: str) -> Board
         id=board_id,
         model=_expect(table.get("model", default_model), str, f"{where}.model"),
         ftdi_serial=serial,
+        uart=uart,
         extra_args=tuple(extra),
         camera=camera,
         **extras,

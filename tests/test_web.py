@@ -142,3 +142,71 @@ def test_stream_survives_camera_errors_and_recovers():
         assert stream.latest()[1] == JPEG and stream.error is None
     finally:
         stream.stop()
+
+
+# --- Controles virtuales -------------------------------------------------------------------
+
+
+@pytest.fixture
+def ctl_client(tmp_path):
+    from digitalremotelab.controls import Controls, FakeTransport
+
+    config = LabConfig(boards=(BoardConfig(id="n1", model="nexys4"),), work_dir=str(tmp_path / "w"))
+    lab = Lab(config, FakeProgrammer(), lambda b: FakeCamera(JPEG), FakeCompiler(config.work_dir))
+    transport = FakeTransport()
+    controls = Controls(transport, keepalive_s=0.05, pulse_s=0.02)
+    app = create_app(lab, CameraStream(FakeCamera(JPEG), fps=50), controls=controls)
+    with TestClient(app) as c:
+        c.transport = transport
+        yield c
+
+
+def test_controls_are_disabled_until_a_vhdl_design_is_programmed(ctl_client):
+    state = ctl_client.get("/api/controls").json()
+    assert state["available"] and state["enabled"] is False
+    res = upload(ctl_client, "contador.vhd", STUDENT, clock="manual")
+    wait_job(ctl_client, res.json()["id"])
+    state = ctl_client.get("/api/controls").json()
+    assert state["enabled"] is True and state["clock"] == "manual"
+    assert ctl_client.transport.frames  # se envió el estado inicial tras cargar
+
+
+def test_bitstream_upload_does_not_enable_controls(ctl_client, make_bit):
+    res = upload(ctl_client, "a.bit", make_bit(part="7a100tcsg324").read_bytes())
+    assert wait_job(ctl_client, res.json()["id"])["state"] == "done"
+    assert ctl_client.get("/api/controls").json()["enabled"] is False
+
+
+def test_rest_commands(ctl_client):
+    wait_job(ctl_client, upload(ctl_client, "c.vhd", STUDENT).json()["id"])
+    assert ctl_client.post("/api/controls", json={"switch": [2, True]}).json()["switches"][2]
+    assert ctl_client.post("/api/controls", json={"button": [0, True]}).json()["buttons"][0]
+    assert ctl_client.post("/api/controls", json={"clock": "10hz"}).json()["clock"] == "10hz"
+    assert ctl_client.transport.frames[-1][3] >> 5 & 3 == 2
+    for bad in ({"switch": [99, True]}, {"switch": [1, 1]}, {"clock": 5}, {"x": 1}, {}, [1]):
+        res = ctl_client.post("/api/controls", json=bad)
+        assert res.status_code == 422, bad
+        assert res.json()["errors"]
+
+
+def test_websocket_sends_state_applies_commands_and_reports_errors(ctl_client):
+    wait_job(ctl_client, upload(ctl_client, "c.vhd", STUDENT).json()["id"])
+    with ctl_client.websocket_connect("/ws/controls") as ws:
+        assert ws.receive_json()["enabled"] is True
+        ws.send_json({"switch": [4, True]})
+        state = ws.receive_json()
+        assert state["switches"][4] is True
+        ws.send_json({"switch": [40, True]})
+        assert "no existe" in ws.receive_json()["error"]
+        ws.send_text("no es json")
+        assert "inválida" in ws.receive_json()["error"]
+        ws.send_json({"pulse": True})
+        assert any(m.get("pulse") for m in (ws.receive_json(), ws.receive_json()))
+
+
+def test_a_change_from_one_client_reaches_the_others(ctl_client):
+    wait_job(ctl_client, upload(ctl_client, "c.vhd", STUDENT).json()["id"])
+    with ctl_client.websocket_connect("/ws/controls") as ws:
+        ws.receive_json()
+        ctl_client.post("/api/controls", json={"switch": [9, True]})
+        assert ws.receive_json()["switches"][9] is True

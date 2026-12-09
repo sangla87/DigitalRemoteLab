@@ -33,7 +33,15 @@ def job(job_id="j1", vhdl=STUDENT, board=NEXYS, clock="1khz"):
 def test_prepare_job_writes_fixed_file_names(tmp_path):
     job_dir = prepare_job(job(), tmp_path)
     names = {p.name for p in job_dir.iterdir()}
-    assert names == {"student.vhd", "clock_gen.vhd", "drl_top.vhd", "constraints.xdc", "build.tcl"}
+    assert names == {
+        "student.vhd",
+        "clock_gen.vhd",
+        "uart_rx.vhd",
+        "ctrl_rx.vhd",
+        "drl_top.vhd",
+        "constraints.xdc",
+        "build.tcl",
+    }
     tcl = (job_dir / "build.tcl").read_text()
     assert "set part xc7a100tcsg324-1" in tcl and "write_bitstream -force drl.bit" in tcl
 

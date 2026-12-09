@@ -19,6 +19,9 @@ id = "nexys1"
 # Número de serie del chip FTDI de la placa (de `drl devices`).
 # Con una sola placa conectada puede omitirse; con varias es imprescindible.
 # ftdi_serial = "210292XXXXXX"
+# UART de la placa (canal B del FT2232, termina en -if01-port0): por ella llegan los interruptores
+# y pulsadores virtuales (etapa 3). Usa siempre la ruta by-id, no /dev/ttyUSBn.
+# uart = "/dev/serial/by-id/usb-Digilent_Digilent_USB_Device_...-if01-port0"
 # Argumentos extra para openFPGALoader, si hicieran falta:
 # extra_args = ["--cable", "digilent_hs2"]
 # Para una placa que no esté en el catálogo, indica además:

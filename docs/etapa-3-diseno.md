@@ -1,7 +1,8 @@
 # Etapa 3: interruptores y pulsadores virtuales (diseño propuesto)
 
-Estado: **propuesta**, pendiente de la verificación de la UART con hardware
-([etapa-3-verificacion-uart.md](etapa-3-verificacion-uart.md)). El servidor no tiene GPIO, así que
+Estado: **aprobado** (09/12/2026) e implementado con hardware simulado; la UART está verificada con
+la Nexys 4 ([etapa-3-verificacion-uart.md](etapa-3-verificacion-uart.md)) y falta verificar el
+conjunto con Vivado, placa y cámara ([etapa-3-verificacion.md](etapa-3-verificacion.md)). El servidor no tiene GPIO, así que
 los controles virtuales llegan a la FPGA por la UART del USB de programación (115200 baudios, 8N1).
 
 ## Trama
@@ -32,9 +33,21 @@ lo baja en la trama siguiente, y `clock_gen` (que ya detecta flancos) genera un 
   Con `FakeControls` para los tests.
 - Web: interruptores y pulsadores en la página, por WebSocket, y botón de pulso para el modo manual.
 
-## Decisiones pendientes
+## Decisiones tomadas
 
-- **Interruptores físicos de la placa.** Propongo ignorarlos: nadie está delante y la posición que
-  dejó un alumno no debe afectar al siguiente. Si no, habría que combinarlos (OR) con los virtuales.
+- **Interruptores y botones físicos de la placa: se ignoran.** Nadie está delante y la posición que
+  dejó un alumno no debe afectar al siguiente. `drl_top` no tiene puertos `SW`/`BTN`.
 - **Un solo propietario de la UART.** Solo el servidor abre el puerto, y las acciones de los
   alumnos pasan siempre por él (con los turnos de la etapa 4).
+- **El modo de reloj se elige en ejecución.** El selector de la subida fija solo el modo inicial.
+- **La UART permanece abierta** también mientras se programa la FPGA (verificado). Tras cada carga
+  el servidor envía el estado inicial, y mientras tanto lo reenvía cada 0,5 s.
+
+## Límites conocidos
+
+- Solo los diseños compilados desde VHDL tienen controles: un `.bit` subido directamente no lleva
+  `ctrl_rx`. (Para esos, los interruptores no existen.)
+- Una trama dañada o truncada se descarta; si va pegada a otra sin pausa de 1 ms, puede perderse
+  también esa. El reenvío periódico lo corrige en menos de un segundo.
+- Mientras la FPGA se reconfigura (unos 5 s) no hay respuesta; la UART no se cierra.
+- Aún no hay turnos: cualquiera que abra la web puede mover los controles (etapa 4).
