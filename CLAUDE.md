@@ -13,7 +13,8 @@ cámara reales (09/12/2026, `docs/etapa-2-verificacion.md`); quedan decisiones d
 
 Etapa 3 (controles virtuales por UART) en preparación en la rama `etapa-3`: ver
 `docs/etapa-3-diseno.md` (propuesta) y `docs/etapa-3-verificacion-uart.md` (comprobación previa en
-el servidor). No escribas el código de los controles hasta que se apruebe el diseño.
+el servidor; hecha el 09/12/2026 salvo la reconexión del USB: UART = canal B `if01`, JTAG = canal A
+`if00`, y funcionan a la vez). No escribas el código de los controles hasta que se apruebe el diseño.
 
 ## Comandos
 

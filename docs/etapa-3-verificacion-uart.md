@@ -37,6 +37,20 @@ Si `drl serve` está en marcha, páralo: tiene la cámara abierta y `drl snapsho
 | g | Mientras otra terminal envía bytes en bucle al puerto, ejecuta `drl program ...` | La carga termina bien y el puerto no se queda bloqueado. Si puedes leer `dmesg` sin `sudo`, revisa que no haya errores del USB. |
 | h | Desconecta y reconecta el USB de la placa (o apaga y enciende) y repite (a) y (c) | La ruta `by-id` es la misma y el puerto vuelve a funcionar. |
 
+### Resultados (09/12/2026, Nexys 4)
+
+Correctas a–g; (h), reconectar el USB, queda pendiente.
+
+- Canales: `...-if00-port0` → `ttyUSB0` es el **JTAG** (canal A: `openFPGALoader` le quita el
+  driver serie mientras programa y el kernel lo vuelve a crear después) y
+  `/dev/serial/by-id/usb-Digilent_Digilent_USB_Device_...-if01-port0` → `ttyUSB3` es la **UART**
+  (canal B). El número `ttyUSBn` depende de lo que haya conectado: usa siempre la ruta `by-id`.
+- No escribas en `if00`: en modo serie sus líneas son las del JTAG.
+- Permisos: `root:dialout 660` y el usuario ya está en `dialout`; no hubo que cambiar nada.
+- (d) y (g): la UART sigue abierta durante la carga; mientras la FPGA se reconfigura (unos 5 s) no
+  hay eco y vuelve solo, sin reabrir el puerto ni errores de escritura.
+- `dmesg` y `journalctl -k` no se pueden leer sin privilegios en el servidor (`dmesg_restrict`).
+
 ## Qué entregar
 
 - Rama `hw/uart` con el PR hacia `etapa-3` (solo con cambios necesarios: ajustes del script,
