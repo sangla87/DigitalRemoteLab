@@ -1,8 +1,8 @@
 # Etapa 3: interruptores y pulsadores virtuales (diseño propuesto)
 
-Estado: **aprobado** (09/12/2026) e implementado con hardware simulado; la UART está verificada con
-la Nexys 4 ([etapa-3-verificacion-uart.md](etapa-3-verificacion-uart.md)) y falta verificar el
-conjunto con Vivado, placa y cámara ([etapa-3-verificacion.md](etapa-3-verificacion.md)). El servidor no tiene GPIO, así que
+Estado: **aprobado** (09/12/2026), implementado y verificado con Vivado, la Nexys 4 y la cámara
+([etapa-3-verificacion.md](etapa-3-verificacion.md)); la UART, en
+[etapa-3-verificacion-uart.md](etapa-3-verificacion-uart.md). El servidor no tiene GPIO, así que
 los controles virtuales llegan a la FPGA por la UART del USB de programación (115200 baudios, 8N1).
 
 ## Trama

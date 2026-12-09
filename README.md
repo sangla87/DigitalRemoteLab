@@ -30,7 +30,7 @@ intercambiables. Una placa que no esté en el catálogo puede definirse en `lab.
 | 0 | Decisiones de diseño | Hecha (ver más abajo) |
 | 1 | Validación de `.bit`, carga con `openFPGALoader`, captura de cámara, CLI `drl`, placa configurable, diseño de prueba para la Nexys | Hecha. Verificada el 17/11/2026 con una Nexys 4 y una webcam reales: todas las [comprobaciones](docs/etapa-1-verificacion.md) correctas |
 | 2 | Compilación en el servidor (Vivado en modo batch desde el VHDL de Digital) y backend web con vídeo en vivo | Escrita y verificada el 09/12/2026 con Nexys 4, cámara y Vivado 2022.2 reales: todas las [comprobaciones](docs/etapa-2-verificacion.md) correctas. Quedan decisiones de despliegue (memoria, usuario, limpieza de `work/`) |
-| 3 | Interruptores y pulsadores virtuales (por UART del FT2232), reloj del alumno en ejecución | Escrita y probada con hardware simulado; UART comprobada con la Nexys 4 real (09/12/2026). Falta verificarla con Vivado, placa y cámara ([comprobaciones](docs/etapa-3-verificacion.md)) |
+| 3 | Interruptores y pulsadores virtuales (por UART del FT2232), reloj del alumno en ejecución | Hecha y verificada con Vivado, Nexys 4 y cámara reales (09/12/2026, [comprobaciones](docs/etapa-3-verificacion.md)); falta reconectar el USB con la web abierta y pulsar los botones físicos delante de la cámara |
 | 4 | Turnos, sesiones, tiempo máximo, reinicio de la placa al terminar y varias placas | Pendiente |
 | 5 | Despliegue estable (servicio, HTTPS) y acceso restringido a alumnos (VPN o aula virtual) | Pendiente |
 
@@ -87,7 +87,7 @@ drl --fake serve          # con placa, cámara y compilador simulados, para prob
 Desde otro equipo, de momento, con un túnel SSH: `ssh -L 8000:127.0.0.1:8000 servidor` y abre
 `http://127.0.0.1:8000`. No uses `--host 0.0.0.0` sin un proxy delante: aún no hay autenticación.
 
-### Lo que hay hecho (etapa 3: escrita, falta verificarla con Vivado y la placa)
+### Lo que hay hecho (etapa 3: verificada con Vivado, la Nexys 4 y la cámara)
 
 - `hdl/uart/`: receptor y transmisor UART (8N1, 115200 baudios a 100 MHz), probados en GHDL
   (incluidos error de trama y pulso espurio).
@@ -109,11 +109,19 @@ Desde otro equipo, de momento, con un túnel SSH: `ssh -L 8000:127.0.0.1:8000 se
     pulsadores (valen mientras se mantienen), selector de reloj y botón de pulso. Solo actúan
     sobre diseños compilados desde VHDL; un `.bit` subido directamente no tiene el receptor.
   - En `lab.toml`, `uart = "/dev/serial/by-id/...-if01-port0"` en cada placa (sin él no hay
-    controles). Hace falta `pip install -e ".[web,uart,camera]"`.
-  - Verificación pendiente en el servidor: [docs/etapa-3-verificacion.md](docs/etapa-3-verificacion.md).
+    controles). Hace falta `pip install -e ".[web,uart,camera]"` (el extra `web` incluye
+    `websockets`: sin ella uvicorn responde 404 a `/ws/controls`).
+  - Verificado en el servidor (09/12/2026, [docs/etapa-3-verificacion.md](docs/etapa-3-verificacion.md)):
+    compila sin avisos nuevos ni violaciones de tiempo (+1 s frente a la etapa 2); contador a
+    1 Hz/10 Hz/1 kHz cambiando el reloj sin recompilar; reloj manual un paso por pulso;
+    pulsadores, displays, vuelta a cero al subir otro diseño, panel desactivado con un `.bit` y
+    dos navegadores sincronizados. Los interruptores físicos subidos no tienen efecto.
 
 ### Pendiente
 
+- Etapa 3: desconectar y reconectar el USB de la placa con la web abierta (comprobación (j) de
+  [docs/etapa-3-verificacion.md](docs/etapa-3-verificacion.md) y (h) de la de la UART) y pulsar
+  los botones físicos delante de la cámara; hace falta alguien junto a la placa.
 - Verificar también la Nexys 4 DDR con hardware real cuando esté disponible (la etapa 1 se ha
   verificado solo con la Nexys 4).
 - Etapa 2, despliegue: límite de memoria y usuario sin privilegios para Vivado, y política de
@@ -253,7 +261,7 @@ docs/                   documentación y listas de verificación
   relojes. Detalle en [docs/etapa-2-diseno.md](docs/etapa-2-diseno.md).
 - **Controles virtuales.** Los pulsadores e interruptores físicos de la placa van cableados a la
   FPGA, por lo que los virtuales actuarán a través de la UART de la placa (el servidor no tiene GPIO): un
-  receptor en el envoltorio actualiza interruptores y botones virtuales. Pendiente de confirmar.
+  receptor en el envoltorio actualiza interruptores y botones virtuales. Hecho en la etapa 3.
 - **Seguridad de la compilación.** Vivado se ejecutará sobre código de los alumnos: usuario sin
   privilegios, directorio de trabajo aislado y límites de tiempo y memoria.
 
