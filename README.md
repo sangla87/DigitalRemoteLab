@@ -29,7 +29,7 @@ intercambiables. Una placa que no esté en el catálogo puede definirse en `lab.
 |---|---|---|
 | 0 | Decisiones de diseño | Hecha (ver más abajo) |
 | 1 | Validación de `.bit`, carga con `openFPGALoader`, captura de cámara, CLI `drl`, placa configurable, diseño de prueba para la Nexys | Hecha. Verificada el 17/11/2026 con una Nexys 4 y una webcam reales: todas las [comprobaciones](docs/etapa-1-verificacion.md) correctas |
-| 2 | Compilación en el servidor (Vivado en modo batch desde el VHDL de Digital) y backend web con vídeo en vivo | En diseño: ver [docs/etapa-2-diseno.md](docs/etapa-2-diseno.md) |
+| 2 | Compilación en el servidor (Vivado en modo batch desde el VHDL de Digital) y backend web con vídeo en vivo | Escrita y verificada el 09/12/2026 con Nexys 4, cámara y Vivado 2022.2 reales: todas las [comprobaciones](docs/etapa-2-verificacion.md) correctas. Quedan decisiones de despliegue (memoria, usuario, limpieza de `work/`) |
 | 3 | Interruptores y pulsadores virtuales (por UART del FT2232, a confirmar), reloj del alumno en ejecución | Pendiente |
 | 4 | Turnos, sesiones, tiempo máximo, reinicio de la placa al terminar y varias placas | Pendiente |
 | 5 | Despliegue estable (servicio, HTTPS) y acceso restringido a alumnos (VPN o aula virtual) | Pendiente |
@@ -58,19 +58,23 @@ intercambiables. Una placa que no esté en el catálogo puede definirse en `lab.
   en unos 5 s, el contador y los interruptores se ven en la foto, un número de serie FTDI falso
   hace fallar la carga sin tocar otras placas y se rechaza un `.bit` de la Zybo.
 
-### Lo que hay hecho (etapa 2, sin web todavía)
+### Lo que hay hecho (etapa 2)
 
 - `portcheck.py`: valida el VHDL de Digital (entidad `main`, puertos y librerías permitidos).
 - `hdl/wrapper/clock_gen.vhd` y `wrapper.py`: envoltorio `drl_top` con reloj de 1 kHz, 1 Hz, 10 Hz o
   manual, entradas sincronizadas, y segmentos y ánodos con polaridad corregida.
 - `pins.py`: pines de la Nexys 4 y la Nexys 4 DDR verificados contra los XDC maestros de Digilent.
-- `compiler.py` y `drl compile`: VHDL de Digital a `.bit` con Vivado en modo batch (probado solo
-  con un Vivado simulado; falta la verificación con el real, ver
-  [docs/etapa-2-verificacion.md](docs/etapa-2-verificacion.md)).
+- `compiler.py` y `drl compile`: VHDL de Digital a `.bit` con Vivado en modo batch, en unos 47 s
+  por diseño. El reloj del alumno se declara como reloj generado (`create_generated_clock` sobre
+  `clock_i/tog_reg`), así que Vivado analiza sus tiempos y los cruces con las entradas.
 
 - `jobs.py`, `stream.py`, `web/` y `drl serve`: web con subida de VHDL o `.bit`, cola de un trabajo
   a la vez (compila, carga y muestra el estado), foto y vídeo MJPEG en directo. Sin autenticación
-  todavía: escucha solo en `127.0.0.1` por defecto. Probada con placa, cámara y Vivado simulados.
+  todavía: escucha solo en `127.0.0.1` por defecto.
+- Verificación con hardware real (Nexys 4, Vivado 2022.2, webcam Logitech): los cuatro modos de
+  reloj funcionan en la placa, los errores llegan al alumno en español o como líneas `ERROR:` de
+  Vivado, el tiempo máximo no deja procesos huérfanos, el vídeo va a 5 fps con unos 0,2 s de
+  retraso y no se corta al programar, y la cola atiende los trabajos en orden.
 
 #### Arrancar la web
 
@@ -87,8 +91,11 @@ Desde otro equipo, de momento, con un túnel SSH: `ssh -L 8000:127.0.0.1:8000 se
 
 - Verificar también la Nexys 4 DDR con hardware real cuando esté disponible (la etapa 1 se ha
   verificado solo con la Nexys 4).
-- Etapa 2 ([diseño](docs/etapa-2-diseno.md)): verificar `drl compile` y `drl serve` con Vivado,
-  placa y cámara reales (ver [docs/etapa-2-verificacion.md](docs/etapa-2-verificacion.md)).
+- Etapa 2, despliegue: límite de memoria y usuario sin privilegios para Vivado, y política de
+  limpieza de `work/` (ver «Pendiente de resolver» en
+  [docs/etapa-2-verificacion.md](docs/etapa-2-verificacion.md)).
+- Mientras `drl serve` está en marcha tiene la cámara abierta: `drl snapshot` y
+  `drl compile --snapshot` fallan hasta pararlo.
 - Acceso de los alumnos sin VPN ni acceso directo al servidor (proxy inverso o máquina
   intermedia, y LTI 1.3 desde el aula virtual): a consultar con informática.
 - Etapas 3 a 5 (ver tabla) y las decisiones abiertas (ver "Decisiones de diseño").

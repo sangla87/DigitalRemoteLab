@@ -34,12 +34,17 @@ túnel SSH (`ssh -L 8000:127.0.0.1:8000 servidor`), o desde X2Go en `http://127.
 | p | Mientras carga `openFPGALoader`, el vídeo sigue | La cámara no se corta al programar (son dispositivos distintos). |
 | q | Cierra la pestaña de vídeo y mira `top` | El servidor no consume CPU de más sin espectadores (el hilo de la cámara sí sigue leyendo; si pesa, hay que pararlo sin espectadores). |
 
+Resultados del 09/12/2026 (Nexys 4): todas correctas tras tres arreglos en `compiler.py`:
+`create_generated_clock` para el reloj del alumno (f), errores sin duplicados ni el aviso
+`[Board 49-4]` de la instalación (h) y `HOME` absoluto con `work_dir` relativo (j). Mientras
+`drl serve` está en marcha tiene la cámara abierta, así que para hacer a–j con fotos hay que pararlo.
+
 ## Pendiente de resolver aquí
 
 - **Memoria y usuario sin privilegios.** `VivadoCompiler` limita tiempo, entorno y tamaño de
   fichero, pero no la memoria: Vivado reserva mucho espacio virtual y `RLIMIT_AS` lo rompe. Hay que
   decidir con informática (o con `systemd-run --scope -p MemoryMax=...` y un usuario dedicado)
   cómo se aplica al desplegar. No cambies permisos del sistema sin pedir confirmación.
-- **`read_vhdl` en VHDL-93.** El ejemplo usa `ieee.std_logic_unsigned`, como Digital. Si Vivado lo
-  rechaza o avisa, anótalo antes de pasar a `-vhdl2008`.
+- **`read_vhdl` en VHDL-93.** Resuelto: Vivado 2022.2 acepta `ieee.std_logic_unsigned` (como lo
+  exporta Digital) sin avisos; no hace falta `-vhdl2008`.
 - **Limpieza** de `work/` (política de retención): decidir cuándo se borran las carpetas viejas.
