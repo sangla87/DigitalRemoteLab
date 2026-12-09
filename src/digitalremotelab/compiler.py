@@ -195,7 +195,9 @@ class VivadoCompiler:
         if not self.executable.is_file():
             raise CompileError(f"No se encuentra Vivado en {self.executable}.")
         job_dir = prepare_job(job, self._config.work_dir)
-        home = job_dir / "home"
+        # Absoluta: Vivado se ejecuta con cwd=job_dir, y con un work_dir relativo una ruta relativa
+        # acabaría en job_dir/work/<id>/home.
+        home = (job_dir / "home").resolve()
         home.mkdir()
         env = {
             "PATH": os.environ.get("PATH", "/usr/bin:/bin"),

@@ -194,6 +194,25 @@ def test_vivado_success_runs_in_job_dir_with_clean_env(tmp_path):
     assert (d / "secret.txt").read_text().strip() == "none"
 
 
+def test_vivado_home_and_tmpdir_are_absolute_with_relative_work_dir(tmp_path, monkeypatch):
+    """Con Vivado real y `work_dir = "work"`, HOME era la ruta relativa work/<id>/home y, como
+    Vivado se ejecuta dentro de la carpeta, acababa en work/<id>/work/<id>/home/.Xilinx."""
+    from dataclasses import replace
+
+    config = fake_vivado(
+        tmp_path,
+        'echo "$HOME" > home.txt; echo "$TMPDIR" > tmpdir.txt\n'
+        'mkdir -p "$HOME/.Xilinx" && touch "$HOME/.Xilinx/init.tcl"\n',
+    )
+    monkeypatch.chdir(tmp_path)
+    result = VivadoCompiler(replace(config, work_dir="work")).compile(job())
+    home = (tmp_path / "work" / "j1" / "home").resolve()
+    assert (home / ".Xilinx" / "init.tcl").is_file()
+    assert (result.job_dir / "home.txt").read_text().strip() == str(home)
+    assert (result.job_dir / "tmpdir.txt").read_text().strip() == str(home)
+    assert not (result.job_dir / "work").exists()
+
+
 def test_vivado_failure_reports_errors_from_the_log(tmp_path):
     config = fake_vivado(tmp_path, 'echo "ERROR: [Synth 8-1] boom"; echo "INFO: x"; exit 1\n')
     result = VivadoCompiler(config).compile(job())
