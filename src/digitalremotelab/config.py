@@ -30,6 +30,12 @@ _LAB_KEYS = {
     "vivado_dir",
     "work_dir",
     "compile_timeout_s",
+    "turn_s",
+    "extend_s",
+    "idle_timeout_s",
+    "queue_timeout_s",
+    "max_waiting",
+    "compile_slots",
 }
 _BOARD_KEYS = {
     "id",
@@ -115,6 +121,13 @@ class LabConfig:
     vivado_dir: str = "/tools/Xilinx/Vivado/2022.2"
     work_dir: str = "work"  # una carpeta por compilación
     compile_timeout_s: float = 900.0
+    # Turnos (etapa 4): ver docs/etapa-4-diseno.md
+    turn_s: float = 600.0
+    extend_s: float = 300.0
+    idle_timeout_s: float = 120.0
+    queue_timeout_s: float = 30.0
+    max_waiting: int = 30
+    compile_slots: int = 2
 
     def board(self, board_id: str | None = None) -> BoardConfig:
         """Devuelve la placa pedida o la primera si no se indica ninguna."""
@@ -209,6 +222,18 @@ def parse_config(data: dict[str, Any]) -> LabConfig:
         values["compile_timeout_s"] = float(
             _expect(lab["compile_timeout_s"], (int, float), "lab.compile_timeout_s")
         )
+    for key in ("turn_s", "extend_s", "idle_timeout_s", "queue_timeout_s"):
+        if key in lab:
+            value = float(_expect(lab[key], (int, float), f"lab.{key}"))
+            if value <= 0:
+                raise ConfigError(f"'lab.{key}' debe ser mayor que 0.")
+            values[key] = value
+    for key in ("max_waiting", "compile_slots"):
+        if key in lab:
+            value = _expect(lab[key], int, f"lab.{key}")
+            if value < 1:
+                raise ConfigError(f"'lab.{key}' debe ser al menos 1.")
+            values[key] = value
     if "jtag_freq_hz" in lab:
         values["jtag_freq_hz"] = _expect(lab["jtag_freq_hz"], int, "lab.jtag_freq_hz")
 

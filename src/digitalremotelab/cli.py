@@ -18,6 +18,7 @@ from digitalremotelab.config import LabConfig, load_config
 from digitalremotelab.errors import DRLError
 from digitalremotelab.lab import Lab
 from digitalremotelab.programmer import ProgramResult
+from digitalremotelab.service import idle_bitstream_path
 from digitalremotelab.usb import list_cameras, list_ftdi_devices
 from digitalremotelab.wrapper import CLOCK_MODES, DEFAULT_CLOCK_MODE
 
@@ -71,9 +72,15 @@ def _build_parser() -> argparse.ArgumentParser:
     p.add_argument("-b", "--board")
     p.add_argument("-o", "--output", help="Fichero de salida (por defecto, con fecha y hora).")
 
-    p = sub.add_parser("serve", help="Arranca la web del laboratorio (etapa 2).")
+    p = sub.add_parser("serve", help="Arranca la web del laboratorio (con turnos).")
     p.add_argument("--host", default="127.0.0.1", help="Por defecto solo local: 127.0.0.1.")
     p.add_argument("--port", type=int, default=8000)
+
+    p = sub.add_parser(
+        "build-idle",
+        help="Compila el diseño de reposo (todo apagado) que se carga al acabar cada turno.",
+    )
+    p.add_argument("-b", "--board", help="Solo el modelo de esta placa (por defecto, todos).")
 
     sub.add_parser("boards", help="Muestra las placas configuradas y los modelos soportados.")
     sub.add_parser(
@@ -175,21 +182,58 @@ def _cmd_serve(lab: Lab, args: argparse.Namespace) -> int:
         return 1
     from digitalremotelab.camera import FakeCamera, OpenCVCamera
     from digitalremotelab.controls import Controls, FakeTransport, SerialTransport
+    from digitalremotelab.service import LabService
     from digitalremotelab.stream import CameraStream
 
-    board = lab.config.board()
-    camera = FakeCamera() if args.fake else OpenCVCamera(board.camera, keep_open=True)
-    if args.fake:
-        transport = FakeTransport()
-    else:
-        transport = SerialTransport(board.uart) if board.uart else None
-        if transport is None:
+    streams: dict[str, CameraStream] = {}
+    controls: dict[str, Controls] = {}
+    for board in lab.config.boards:
+        camera = FakeCamera() if args.fake else OpenCVCamera(board.camera, keep_open=True)
+        streams[board.id] = CameraStream(camera)
+        if args.fake:
+            transport = FakeTransport()
+        elif board.uart:
+            transport = SerialTransport(board.uart)
+        else:
+            transport = None
             print(
-                "Aviso: la placa no tiene 'uart' en lab.toml: sin controles virtuales.",
+                f"Aviso: la placa {board.id} no tiene 'uart' en lab.toml: sin controles virtuales.",
                 file=sys.stderr,
             )
-    app = create_app(lab, CameraStream(camera), controls=Controls(transport))
+        controls[board.id] = Controls(transport)
+    for model in {b.model for b in lab.config.boards}:
+        if not idle_bitstream_path(lab.config, model).exists() and not args.fake:
+            print(
+                f"Aviso: no hay diseño de reposo para {model}: al acabar cada turno la placa "
+                "conservará el último diseño. Créalo con `drl build-idle`.",
+                file=sys.stderr,
+            )
+    app = create_app(LabService(lab, streams, controls))
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
+def _cmd_build_idle(lab: Lab, args: argparse.Namespace) -> int:
+    from digitalremotelab.compiler import HDL_DIR
+
+    source = HDL_DIR.parent / "examples" / "reposo.vhd"
+    vhdl = source.read_text(encoding="utf-8")
+    boards = [lab.config.board(args.board)] if args.board else list(lab.config.boards)
+    done: set[str] = set()
+    for board in boards:
+        if board.model in done:
+            continue
+        done.add(board.model)
+        result = lab.compile(vhdl, board.id, DEFAULT_CLOCK_MODE)
+        if not result.ok or result.bitstream is None:
+            print(f"Error: falló el diseño de reposo de {board.model}.", file=sys.stderr)
+            for line in result.errors:
+                print(f"  {line}", file=sys.stderr)
+            return 1
+        target = idle_bitstream_path(lab.config, board.model)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(result.bitstream, target)
+        print(f"Diseño de reposo de {board.model}: {target}")
     return 0
 
 
@@ -298,6 +342,7 @@ _COMMANDS = {
     "program": _cmd_program,
     "compile": _cmd_compile,
     "serve": _cmd_serve,
+    "build-idle": _cmd_build_idle,
     "snapshot": _cmd_snapshot,
     "boards": _cmd_boards,
     "devices": _cmd_devices,

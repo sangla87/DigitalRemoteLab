@@ -22,6 +22,7 @@ from digitalremotelab.config import BoardConfig, LabConfig  # noqa: E402
 from digitalremotelab.controls import Controls, FakeTransport  # noqa: E402
 from digitalremotelab.lab import Lab  # noqa: E402
 from digitalremotelab.programmer import FakeProgrammer  # noqa: E402
+from digitalremotelab.service import LabService  # noqa: E402
 from digitalremotelab.stream import CameraStream  # noqa: E402
 from digitalremotelab.web.app import create_app  # noqa: E402
 
@@ -33,7 +34,7 @@ def server(tmp_path):
     config = LabConfig(boards=(BoardConfig(id="n1", model="nexys4"),), work_dir=str(tmp_path / "w"))
     lab = Lab(config, FakeProgrammer(), lambda b: FakeCamera(JPEG), FakeCompiler(config.work_dir))
     stream = CameraStream(FakeCamera(JPEG), fps=20)
-    app = create_app(lab, stream, controls=Controls(FakeTransport()))
+    app = create_app(LabService(lab, {"n1": stream}, {"n1": Controls(FakeTransport())}))
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]

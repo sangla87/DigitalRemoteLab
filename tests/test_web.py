@@ -13,22 +13,56 @@ from fastapi.testclient import TestClient  # noqa: E402
 from digitalremotelab.camera import FakeCamera  # noqa: E402
 from digitalremotelab.compiler import FakeCompiler  # noqa: E402
 from digitalremotelab.config import BoardConfig, LabConfig  # noqa: E402
+from digitalremotelab.controls import Controls, FakeTransport  # noqa: E402
 from digitalremotelab.lab import Lab  # noqa: E402
 from digitalremotelab.programmer import FakeProgrammer  # noqa: E402
+from digitalremotelab.scheduler import Scheduler  # noqa: E402
+from digitalremotelab.service import LabService  # noqa: E402
 from digitalremotelab.stream import CameraStream  # noqa: E402
 from digitalremotelab.web.app import BOUNDARY, create_app, mjpeg_parts  # noqa: E402
 
 JPEG = b"\xff\xd8\xff\xe0FAKE\xff\xd9"
 
 
-@pytest.fixture
-def client(tmp_path):
-    config = LabConfig(boards=(BoardConfig(id="n1", model="nexys4"),), work_dir=str(tmp_path / "w"))
+def build_service(tmp_path, boards=(("n1", "nexys4"),), controls_kwargs=None, **scheduler_kwargs):
+    """Servicio con placas, cámaras y UART simuladas (una `FakeTransport` por placa)."""
+    config = LabConfig(
+        boards=tuple(BoardConfig(id=i, model=m) for i, m in boards), work_dir=str(tmp_path / "w")
+    )
     programmer = FakeProgrammer()
     lab = Lab(config, programmer, lambda b: FakeCamera(JPEG), FakeCompiler(config.work_dir))
-    app = create_app(lab, CameraStream(FakeCamera(JPEG), fps=50))
-    with TestClient(app) as c:
-        c.programmer = programmer
+    transports = {i: FakeTransport() for i, _ in boards}
+    controls = {
+        i: Controls(transports[i], keepalive_s=0.05, pulse_s=0.02, **(controls_kwargs or {}))
+        for i, _ in boards
+    }
+    streams = {i: CameraStream(FakeCamera(JPEG), fps=50) for i, _ in boards}
+    service = LabService(lab, streams, controls)
+    if scheduler_kwargs:
+        service.scheduler = Scheduler(
+            [(i, m) for i, m in boards],
+            on_start=service._turn_started,
+            on_end=service._turn_ended,
+            **scheduler_kwargs,
+        )
+    service.programmer = programmer
+    service.transports = transports
+    return service
+
+
+def take_turn(client, model="nexys4"):
+    res = client.post("/api/turn", json={"model": model})
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+@pytest.fixture
+def client(tmp_path):
+    service = build_service(tmp_path)
+    with TestClient(create_app(service)) as c:
+        c.programmer = service.programmer
+        c.service = service
+        take_turn(c)
         yield c
 
 
@@ -50,7 +84,8 @@ def test_index_and_config(client):
     page = client.get("/")
     assert page.status_code == 200 and "Laboratorio remoto" in page.text
     cfg = client.get("/api/config").json()
-    assert cfg["boards"] == [{"id": "n1", "name": "Digilent Nexys 4"}]
+    assert cfg["boards"] == [{"id": "n1", "model": "nexys4", "name": "Digilent Nexys 4"}]
+    assert cfg["models"] == [{"id": "nexys4", "name": "Digilent Nexys 4"}]
     assert set(cfg["clocks"]) == {"1khz", "1hz", "10hz", "manual"}
 
 
@@ -149,15 +184,10 @@ def test_stream_survives_camera_errors_and_recovers():
 
 @pytest.fixture
 def ctl_client(tmp_path):
-    from digitalremotelab.controls import Controls, FakeTransport
-
-    config = LabConfig(boards=(BoardConfig(id="n1", model="nexys4"),), work_dir=str(tmp_path / "w"))
-    lab = Lab(config, FakeProgrammer(), lambda b: FakeCamera(JPEG), FakeCompiler(config.work_dir))
-    transport = FakeTransport()
-    controls = Controls(transport, keepalive_s=0.05, pulse_s=0.02)
-    app = create_app(lab, CameraStream(FakeCamera(JPEG), fps=50), controls=controls)
-    with TestClient(app) as c:
-        c.transport = transport
+    service = build_service(tmp_path)
+    with TestClient(create_app(service)) as c:
+        c.transport = service.transports["n1"]
+        take_turn(c)
         yield c
 
 
