@@ -11,6 +11,10 @@ hecha y verificada con una Nexys 4 real (17/11/2026). Etapa 2 (compilar el VHDL 
 Vivado y web con vídeo): escrita según `docs/etapa-2-diseno.md` y verificada con Vivado, placa y
 cámara reales (09/12/2026, `docs/etapa-2-verificacion.md`); quedan decisiones de despliegue.
 
+Etapa 3 (controles virtuales por UART) en preparación en la rama `etapa-3`: ver
+`docs/etapa-3-diseno.md` (propuesta) y `docs/etapa-3-verificacion-uart.md` (comprobación previa en
+el servidor). No escribas el código de los controles hasta que se apruebe el diseño.
+
 ## Comandos
 
 ```bash
@@ -35,6 +39,7 @@ drl doctor | drl devices | drl boards | drl info X.bit | drl program X.bit --sna
 - `compiler.py`: `VivadoCompiler` (batch, un directorio por compilación, tiempo máximo) y `FakeCompiler`.
 - `jobs.py`: cola de trabajos (un hilo; valida al enviar, compila, carga). `stream.py`: último fotograma de la cámara para el vídeo.
 - `web/`: app FastAPI (`create_app`), página estática; `drl serve` la arranca.
+- `hdl/uart/`: `uart_rx.vhd`, `uart_tx.vhd` (115200 8N1) y su testbench. `hdl/uart_test/`: diseño de eco para la placa.
 - `hdl/wrapper/`: `clock_gen.vhd` (reloj 1 kHz / 1 Hz / 10 Hz / manual) y su testbench GHDL.
 - `hdl/test_board/`: diseño de prueba (VHDL, XDC por placa) y `scripts/build_test_bitstream.tcl`.
 
