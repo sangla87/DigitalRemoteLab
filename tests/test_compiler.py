@@ -38,6 +38,35 @@ def test_prepare_job_writes_fixed_file_names(tmp_path):
     assert "set part xc7a100tcsg324-1" in tcl and "write_bitstream -force drl.bit" in tcl
 
 
+@pytest.mark.parametrize("clock", ["1khz", "1hz", "10hz", "manual"])
+def test_build_tcl_declares_the_student_clock_after_synthesis(tmp_path, clock):
+    """Con Vivado real, sin esta restricción el reloj lento (registro `tog` de clock_gen) quedaba
+    sin definir: registros del alumno sin reloj (no_clock) y cruces desde las entradas
+    sincronizadas a 100 MHz sin analizar. Con la división real Vivado los daba por "unsafe"."""
+    tcl = (prepare_job(job(clock=clock), tmp_path) / "build.tcl").read_text()
+    constraint = (
+        "create_generated_clock -name student_clk -source [get_pins clock_i/tog_reg/C] "
+        "-divide_by 2 $tog_q"
+    )
+    assert constraint in tcl
+    # La celda solo existe tras sintetizar y puede no existir (diseño sin CLK): -quiet y guarda.
+    assert "set tog_q [get_pins -quiet clock_i/tog_reg/Q]" in tcl
+    assert "if {[llength $tog_q] == 1} {" in tcl
+    assert tcl.index("synth_design") < tcl.index(constraint) < tcl.index("opt_design")
+
+
+def test_student_clock_cell_matches_wrapper_and_clock_gen(tmp_path):
+    """STUDENT_CLOCK_CELL depende del nombre de la instancia en drl_top y de la señal en
+    clock_gen: si cambian, la restricción dejaría de aplicarse sin dar error."""
+    from digitalremotelab.compiler import CLOCK_GEN_VHDL, STUDENT_CLOCK_CELL
+
+    instance, register = STUDENT_CLOCK_CELL.split("/")
+    drl_top = (prepare_job(job(), tmp_path) / "drl_top.vhd").read_text()
+    assert f"{instance} : entity work.clock_gen" in drl_top
+    signal = register.removesuffix("_reg")
+    assert f"signal {signal} " in CLOCK_GEN_VHDL.read_text()
+
+
 def test_student_text_never_reaches_tcl_xdc_or_wrapper(tmp_path):
     hostile = STUDENT + "\n-- ; exec rm -rf / ; [exec touch /tmp/pwned] $env(HOME)\n"
     job_dir = prepare_job(job(vhdl=hostile), tmp_path)

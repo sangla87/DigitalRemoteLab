@@ -39,6 +39,9 @@ from digitalremotelab.wrapper import DEFAULT_CLOCK_MODE, generate_wrapper
 BITSTREAM_NAME = "drl.bit"
 LOG_NAME = "vivado.log"
 CLOCK_GEN_VHDL = Path(__file__).resolve().parents[2] / "hdl" / "wrapper" / "clock_gen.vhd"
+# Celda de Vivado del registro que genera el reloj del alumno: instancia `clock_i` de wrapper.py y
+# señal `tog` de clock_gen.vhd (Vivado añade `_reg`). Verificado en la netlist con Vivado 2022.2.
+STUDENT_CLOCK_CELL = "clock_i/tog_reg"
 MAX_REPORTED_LINES = 20
 MAX_LINE_CHARS = 300
 
@@ -55,6 +58,17 @@ read_vhdl drl_top.vhd
 read_xdc  constraints.xdc
 
 synth_design -top drl_top -part $part
+
+# El reloj del alumno sale del registro `tog` de clock_gen. Sus flancos coinciden siempre con
+# flancos de 100 MHz, así que se declara con divide_by 2: los cruces con las entradas
+# sincronizadas a 100 MHz se analizan con su relación real (10 ns) y el router corrige su hold.
+# Con la división real (hasta 10^8) Vivado no expande los relojes y los da por "unsafe".
+# No existe si el diseño no usa CLK (o la síntesis lo elimina): de ahí el -quiet.
+set tog_q [get_pins -quiet {tog_pin}/Q]
+if {{[llength $tog_q] == 1}} {{
+    create_generated_clock -name student_clk -source [get_pins {tog_pin}/C] -divide_by 2 $tog_q
+}}
+
 opt_design
 place_design
 route_design
@@ -143,7 +157,8 @@ def prepare_job(job: CompileJob, work_dir: str | Path) -> Path:
     (job_dir / "drl_top.vhd").write_text(wrapper.vhdl, encoding="utf-8")
     (job_dir / "constraints.xdc").write_text(wrapper.xdc, encoding="utf-8")
     (job_dir / "build.tcl").write_text(
-        BUILD_TCL.format(part=part, bitstream=BITSTREAM_NAME), encoding="utf-8"
+        BUILD_TCL.format(part=part, bitstream=BITSTREAM_NAME, tog_pin=STUDENT_CLOCK_CELL),
+        encoding="utf-8",
     )
     return job_dir
 
