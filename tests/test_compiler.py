@@ -118,6 +118,43 @@ def test_extract_errors_keeps_errors_and_critical_warnings_without_duplicates():
     assert all(len(e) <= 300 for e in errors)
 
 
+# Líneas copiadas del vivado.log real (Vivado 2022.2, bucle combinacional en el diseño del alumno).
+REAL_BOARD_STORE_WARNING = (
+    "CRITICAL WARNING: [Board 49-4] Problem parsing board_part file - /tools/Xilinx/Vivado/2022.2/"
+    "data/xhub/boards/XilinxBoardStore/boards/Xilinx/TE0727_10_1C/1.0/board.xml"
+)
+REAL_LOOP_WARNING = (
+    "CRITICAL WARNING: [DRC LUTLP-1] Combinatorial Loop Alert: 1 LUT cells form a combinatorial "
+    "loop. This can create a race condition. Timing analysis may not be accurate. The preferred "
+    "resolution is to modify the design to remove combinatorial logic loops. If the loop is known "
+    "and understood, this DRC can be bypassed by acknowledging the condition and setting the "
+    "following XDC constraint on any one of the nets in the loop: 'set_property "
+    "ALLOW_COMBINATORIAL_LOOPS TRUE [get_nets <myHier/myNet>]'. One net in the loop is "
+    "student/LED0_OBUF. Please evaluate your design. The cells in the loop are: "
+    "student/LED0_OBUF_inst_i_1."
+)
+
+
+def test_extract_errors_dedups_long_lines_and_skips_vivado_install_noise():
+    """Con Vivado real: el aviso [Board 49-4] (catálogo de placas de la instalación) salía el
+    primero en cada fallo, y las líneas de más de 300 caracteres se repetían."""
+    log = "\n".join(
+        [
+            REAL_BOARD_STORE_WARNING,
+            "INFO: [Synth 8-638] algo",
+            REAL_LOOP_WARNING,
+            "INFO: [DRC 23-27] Running DRC",
+            REAL_LOOP_WARNING,
+            "ERROR: [Vivado 12-1345] Error(s) found during DRC. Bitgen not run.",
+        ]
+    )
+    errors = extract_errors(log)
+    assert errors == (
+        REAL_LOOP_WARNING[:300],
+        "ERROR: [Vivado 12-1345] Error(s) found during DRC. Bitgen not run.",
+    )
+
+
 # --- VivadoCompiler con un «vivado» falso -------------------------------------------------------
 
 

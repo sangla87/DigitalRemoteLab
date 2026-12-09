@@ -47,6 +47,9 @@ MAX_LINE_CHARS = 300
 
 _JOB_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _ERROR_LINE_RE = re.compile(r"^(ERROR|CRITICAL WARNING):")
+# Avisos de la instalación de Vivado que salen en todas las compilaciones y no dependen del diseño:
+# [Board 49-4] = fichero del catálogo de placas (XilinxBoardStore) que Vivado no sabe leer.
+_IGNORED_RE = re.compile(r"^CRITICAL WARNING: \[Board 49-4\]")
 
 BUILD_TCL = """\
 # Generado por DigitalRemoteLab. No contiene texto del alumno.
@@ -124,8 +127,11 @@ def extract_errors(log: str) -> tuple[str, ...]:
     """Líneas `ERROR:` y `CRITICAL WARNING:` de la salida de Vivado, recortadas y sin repetir."""
     found: list[str] = []
     for line in log.splitlines():
-        if _ERROR_LINE_RE.match(line) and line not in found:
-            found.append(line[:MAX_LINE_CHARS])
+        if not _ERROR_LINE_RE.match(line) or _IGNORED_RE.search(line):
+            continue
+        line = line[:MAX_LINE_CHARS]  # se recorta antes de comparar: si no, no se deduplica
+        if line not in found:
+            found.append(line)
         if len(found) >= MAX_REPORTED_LINES:
             break
     return tuple(found)
