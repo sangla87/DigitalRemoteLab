@@ -30,7 +30,7 @@ intercambiables. Una placa que no esté en el catálogo puede definirse en `lab.
 | 0 | Decisiones de diseño | Hecha (ver más abajo) |
 | 1 | Validación de `.bit`, carga con `openFPGALoader`, captura de cámara, CLI `drl`, placa configurable, diseño de prueba para la Nexys | Hecha. Verificada el 17/11/2026 con una Nexys 4 y una webcam reales: todas las [comprobaciones](docs/etapa-1-verificacion.md) correctas |
 | 2 | Compilación en el servidor (Vivado en modo batch desde el VHDL de Digital) y backend web con vídeo en vivo | Escrita y verificada el 09/12/2026 con Nexys 4, cámara y Vivado 2022.2 reales: todas las [comprobaciones](docs/etapa-2-verificacion.md) correctas. Quedan decisiones de despliegue (memoria, usuario, limpieza de `work/`) |
-| 3 | Interruptores y pulsadores virtuales (por UART del FT2232), reloj del alumno en ejecución | En preparación: UART simulada; falta comprobarla con hardware |
+| 3 | Interruptores y pulsadores virtuales (por UART del FT2232), reloj del alumno en ejecución | En preparación: UART comprobada con la Nexys 4 real (09/12/2026), también a la vez que el JTAG; falta la prueba de reconexión del USB |
 | 4 | Turnos, sesiones, tiempo máximo, reinicio de la placa al terminar y varias placas | Pendiente |
 | 5 | Despliegue estable (servicio, HTTPS) y acceso restringido a alumnos (VPN o aula virtual) | Pendiente |
 
@@ -93,8 +93,10 @@ Desde otro equipo, de momento, con un túnel SSH: `ssh -L 8000:127.0.0.1:8000 se
   (incluidos error de trama y pulso espurio).
 - `hdl/uart_test/` y `scripts/uart_probe.py`: diseño de eco y script para comprobar en el servidor
   que la UART del USB se puede usar a la vez que el JTAG
-  ([docs/etapa-3-verificacion-uart.md](docs/etapa-3-verificacion-uart.md)). Aún sin ejecutar con
-  hardware.
+  ([docs/etapa-3-verificacion-uart.md](docs/etapa-3-verificacion-uart.md)). Comprobado con la
+  Nexys 4: el eco funciona (700 bytes sin fallos) y la UART (canal B, `if01`) sigue abierta y
+  funcionando mientras `openFPGALoader` programa por el JTAG (canal A, `if00`). Falta la prueba de
+  desconectar y reconectar el USB.
 - Propuesta de trama y de cambios en [docs/etapa-3-diseno.md](docs/etapa-3-diseno.md).
 
 ### Pendiente
