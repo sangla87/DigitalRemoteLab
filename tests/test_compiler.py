@@ -308,3 +308,15 @@ def test_cli_compile_reports_invalid_vhdl_without_traceback(tmp_path, capsys):
     vhdl.write_text(STUDENT.replace("LED1", "LEDX"))
     assert main(["-c", str(cfg), "--fake", "compile", str(vhdl)]) == 1
     assert "LEDX" in capsys.readouterr().err
+
+
+def test_vivado_is_killed_when_the_compilation_is_cancelled(tmp_path):
+    import threading
+
+    config = fake_vivado(tmp_path, "sleep 30 &\nsleep 30\n")
+    cancel = threading.Event()
+    threading.Timer(0.5, cancel.set).start()
+    started = time.monotonic()
+    result = VivadoCompiler(config).compile(CompileJob("c1", STUDENT, NEXYS, "1khz", cancel))
+    assert time.monotonic() - started < 5
+    assert result.cancelled and not result.ok and not result.timed_out

@@ -17,6 +17,10 @@ canal B `if01` = UART, canal A `if00` = JTAG, a la vez) y código verificado con
 cámara reales (09/12/2026, `docs/etapa-3-verificacion.md`); falta reconectar el USB con la web
 abierta y pulsar los botones físicos (hace falta alguien junto a la placa).
 
+Etapa 4 (turnos, sesiones y varias placas) en la rama `etapa-4`: diseño en `docs/etapa-4-diseno.md`,
+verificada con Vivado, la Nexys 4 y la cámara (10/12/2026, `docs/etapa-4-verificacion.md`); el
+reparto entre varias placas solo se ha probado con placas simuladas.
+
 ## Comandos
 
 ```bash
@@ -40,7 +44,9 @@ drl doctor | drl devices | drl boards | drl info X.bit | drl program X.bit --sna
 - `wrapper.py`: genera `drl_top.vhd` y el XDC para un diseño validado.
 - `compiler.py`: `VivadoCompiler` (batch, un directorio por compilación, tiempo máximo) y `FakeCompiler`.
 - `controls.py`: controles virtuales (estado, trama por UART, `SerialTransport`/`FakeTransport`).
-- `jobs.py`: cola de trabajos (un hilo; valida al enviar, compila, carga). `stream.py`: último fotograma de la cámara para el vídeo.
+- `scheduler.py`: turnos (cola por modelo, turno exclusivo por placa). `service.py`: `LabService`, une
+  placas, cámaras, controles, trabajos y turnos; carga el diseño de reposo al acabar cada turno.
+- `jobs.py`: trabajos (un hilo por placa; valida al enviar, compila, carga; con dueño y cerradura por placa). `stream.py`: último fotograma de la cámara para el vídeo.
 - `web/`: app FastAPI (`create_app`), página estática; `drl serve` la arranca.
 - `hdl/uart/`: `uart_rx.vhd`, `uart_tx.vhd` (115200 8N1) y su testbench. `hdl/uart_test/`: diseño de eco para la placa.
 - `hdl/wrapper/`: `clock_gen.vhd` (reloj 1 kHz / 1 Hz / 10 Hz / manual), `ctrl_rx.vhd` (tramas UART →

@@ -12,6 +12,14 @@ vivado_dir = "/tools/Xilinx/Vivado/2022.2"
 # Carpeta de las compilaciones (una subcarpeta por compilación) y tiempo máximo de cada una.
 work_dir = "work"
 compile_timeout_s = 900
+# Turnos (etapa 4): duración del turno, prórroga única, inactividad máxima, espera máxima sin
+# latido en la cola, tamaño de la cola por modelo y compilaciones de Vivado a la vez.
+# turn_s = 600
+# extend_s = 300
+# idle_timeout_s = 120
+# queue_timeout_s = 30
+# max_waiting = 30
+# compile_slots = 2
 
 [[boards]]
 id = "nexys1"

@@ -6,6 +6,7 @@ que el comportamiento (validación incluida) es idéntico en ambos.
 
 from __future__ import annotations
 
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
@@ -80,12 +81,17 @@ class Lab:
         board_id: str | None = None,
         clock_mode: str = DEFAULT_CLOCK_MODE,
         job_id: str | None = None,
+        cancel: threading.Event | None = None,
     ) -> CompileResult:
-        """Valida el VHDL del alumno y lo compila para la placa indicada (no la programa)."""
+        """Valida el VHDL del alumno y lo compila para la placa indicada (no la programa).
+
+        Si `cancel` se activa durante la compilación, se interrumpe Vivado."""
         if self._compiler is None:
             raise CompileError("Este laboratorio no tiene compilador configurado.")
         board = self.config.board(board_id)
-        return self._compiler.compile(CompileJob(job_id or new_job_id(), vhdl, board, clock_mode))
+        return self._compiler.compile(
+            CompileJob(job_id or new_job_id(), vhdl, board, clock_mode, cancel)
+        )
 
     def compile_and_program(
         self,

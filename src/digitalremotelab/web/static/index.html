@@ -33,28 +33,42 @@
   .row { display:flex; gap:8px; align-items:end; } .row > * { flex:1; }
   #ctl-note { min-height:1.4em; }
   fieldset:disabled { opacity:.5; } fieldset { border:0; padding:0; margin:0; }
+  button.secondary { background:var(--bg); color:var(--fg); border:1px solid var(--line); }
+  .row button { margin-top:0; }
+  #countdown { font-size:2rem; font-weight:700; font-variant-numeric:tabular-nums; }
+  #countdown.low { color:var(--bad); }
+  #turn-card { margin-bottom:16px; }
   img#video { width:100%; border-radius:6px; background:#000; aspect-ratio:16/9; object-fit:contain; }
 </style>
 </head>
 <body>
 <main>
-  <section class="card">
+  <div style="display:grid; gap:16px; align-content:start">
+  <section class="card" id="turn-card">
     <h1>Laboratorio remoto de FPGAs</h1>
-    <p class="muted">Sube el VHDL que exporta Digital (o un .bit) y míralo funcionar en la placa real.</p>
+    <p class="muted">Pide un turno, sube el VHDL que exporta Digital (o un .bit) y míralo funcionar en la placa real.</p>
+    <div id="turn" aria-live="polite"></div>
+  </section>
+  <section class="card">
     <form id="form">
+     <fieldset id="form-set" disabled>
       <label for="file">Fichero (.vhd, .vhdl o .bit)</label>
       <input id="file" type="file" accept=".vhd,.vhdl,.bit" required>
       <label for="clock">Reloj inicial de tu circuito (<code>CLK</code>)</label>
       <select id="clock"></select>
       <p class="muted" id="clock-help"></p>
       <button id="send" type="submit">Enviar a la placa</button>
+     </fieldset>
     </form>
     <div id="status" aria-live="polite"></div>
   </section>
+  </div>
   <div style="display:grid; gap:16px; align-content:start">
   <section class="card">
     <h2>Placa en directo</h2>
-    <img id="video" src="/video" alt="Vídeo en directo de la placa">
+    <label for="watch">Ver la placa</label>
+    <select id="watch"></select>
+    <img id="video" src="about:blank" alt="Vídeo en directo de la placa">
   </section>
   <section class="card" id="controls">
     <h2>Controles virtuales</h2>
@@ -96,14 +110,107 @@ let timer = null;
 // El nombre del diseño sale de la cabecera del .bit que sube el alumno: nunca se inserta sin escapar.
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 
+let cfg = null, boards = [], turn = { state: "none" }, watched = null, countdown = 0, ticker = null;
+
 async function loadConfig() {
-  const cfg = await (await fetch("/api/config")).json();
+  cfg = await (await fetch("/api/config")).json();
   $("clock").innerHTML = cfg.clocks.map((c) => `<option value="${c}">${c}</option>`).join("");
   $("clock").value = cfg.default_clock;
   const help = () => { $("clock-help").textContent = CLOCK_TEXT[$("clock").value] || ""; };
   $("clock").addEventListener("change", help); help();
   $("live-clock").innerHTML = $("clock").innerHTML;
+  $("watch").addEventListener("change", () => watch($("watch").value));
 }
+
+// --- Turnos: GET /api/turn cada 2 s es también el «latido» que mantiene vivo mi sitio -------------
+const BOARD_STATE = { free: "libre", busy: "ocupada", resetting: "reiniciando" };
+const mmss = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+function el(tag, props = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), props);
+  node.append(...children);
+  return node;
+}
+async function turnCall(method, path, body) {
+  const res = await fetch(path, { method, headers: body ? { "Content-Type": "application/json" } : {}, body: body ? JSON.stringify(body) : undefined });
+  const data = await res.json();
+  if (!res.ok) { $("turn-note") && ($("turn-note").textContent = (data.errors || [data.detail || "Error"]).join(" ")); return null; }
+  return data;
+}
+function renderTurn() {
+  const box = $("turn");
+  const note = el("p", { id: "turn-note", className: "muted" });
+  box.replaceChildren();
+  if (turn.state === "none") {
+    const sel = el("select", { id: "model" });
+    (cfg.models || []).forEach((m) => sel.append(el("option", { value: m.id, textContent: m.name })));
+    const btn = el("button", { type: "button", textContent: "Pedir turno" });
+    btn.addEventListener("click", async () => { const r = await turnCall("POST", "/api/turn", { model: sel.value }); if (r) { turn = r; renderTurn(); refresh(); } });
+    box.append(el("label", { htmlFor: "model", textContent: "Modelo de placa" }), sel, btn);
+  } else if (turn.state === "waiting") {
+    box.append(el("div", { className: "state", textContent: `En cola: posición ${turn.position} de ${turn.waiting}` }),
+      el("p", { className: "muted", textContent: "Mantén esta página abierta: si la cierras pierdes tu sitio. Mientras, puedes ver la placa." }));
+    const leave = el("button", { type: "button", className: "secondary", textContent: "Salir de la cola" });
+    leave.addEventListener("click", async () => { const r = await turnCall("DELETE", "/api/turn"); if (r) { turn = r; renderTurn(); } });
+    box.append(leave);
+  } else {
+    const name = (boards.find((b) => b.id === turn.board) || {}).name || turn.board;
+    box.append(el("div", { className: "state done", textContent: `Tienes el turno · ${name}` }),
+      el("div", { id: "countdown", textContent: mmss(countdown) }),
+      el("p", { className: "muted", textContent: turn.waiting ? `${turn.waiting} esperando después de ti.` : "Nadie espera." }));
+    const row = el("div", { className: "row" });
+    const ext = el("button", { type: "button", className: "secondary", textContent: "Prorrogar 5 min", disabled: !turn.can_extend });
+    ext.addEventListener("click", async () => { const r = await turnCall("POST", "/api/turn/extend"); if (r) applyTurn(r); });
+    const end = el("button", { type: "button", className: "secondary", textContent: "Terminar turno" });
+    end.addEventListener("click", async () => { const r = await turnCall("DELETE", "/api/turn"); if (r) applyTurn(r); });
+    row.append(ext, end);
+    box.append(row);
+  }
+  box.append(note);
+  const active = turn.state === "active";
+  $("form-set").disabled = !active;
+}
+function applyTurn(next) {
+  const was = turn.state, board = turn.board;
+  turn = next;
+  countdown = next.remaining_s || 0;
+  if (was === "active" && next.state !== "active") {
+    clearTimeout(timer);  // deja de consultar el trabajo: ya no es tuyo
+    $("status").textContent = "Tu turno ha terminado. La placa vuelve a reposo.";
+    $("send").disabled = false;
+  }
+  if (was !== "active" && next.state === "active") $("status").textContent = "";
+  if (next.state === "active" && next.board !== board) watch(next.board);
+  renderTurn();
+}
+async function refresh() {
+  try {
+    const [t, b] = await Promise.all([fetch("/api/turn"), fetch("/api/boards")]);
+    boards = await b.json();
+    const sel = $("watch");
+    if (!sel.options.length || sel.options.length !== boards.length) {
+      sel.replaceChildren(...boards.map((x) => el("option", { value: x.id })));
+    }
+    boards.forEach((x, i) => { sel.options[i].textContent = `${x.id} · ${x.name} (${BOARD_STATE[x.state]}${x.state === "busy" ? "" : ""})`; });
+    if (!watched) watch(cfg.boards[0].id);
+    const next = await t.json();
+    if (next.state !== turn.state || next.board !== turn.board || next.position !== turn.position || next.can_extend !== turn.can_extend || next.waiting !== turn.waiting) applyTurn(next);
+    else { turn = next; countdown = next.remaining_s || 0; }
+  } catch (e) { /* sin red: se reintenta en 2 s */ }
+}
+function watch(boardId) {
+  if (watched === boardId) return;
+  watched = boardId;
+  $("watch").value = boardId;
+  $("video").src = `/video?board=${encodeURIComponent(boardId)}`;
+  connectControls();
+}
+setInterval(refresh, 2000);
+setInterval(() => {
+  if (turn.state !== "active") return;
+  countdown = Math.max(0, countdown - 1);
+  const c = $("countdown");
+  if (c) { c.textContent = mmss(countdown); c.classList.toggle("low", countdown < 60); }
+}, 1000);
 
 // --- Controles virtuales (WebSocket /ws/controls) ------------------------------------------------
 let ws = null, ctl = null;
@@ -141,17 +248,20 @@ function renderControls(state) {
   document.querySelectorAll("#btns button").forEach((b) => b.classList.toggle("down", !!state.buttons[Number(b.dataset.i)]));
   if (document.activeElement !== $("live-clock")) $("live-clock").value = state.clock;
   $("pulse").hidden = state.clock !== "manual";
-  const usable = state.available && state.enabled;
+  const usable = state.available && state.enabled && state.mine;
   $("ctl-set").disabled = !usable;
   $("ctl-note").textContent = !state.available ? "Este laboratorio no tiene los controles virtuales configurados."
+    : !state.mine ? "Solo lectura: los controles de esta placa los mueve quien tiene el turno."
     : !state.enabled ? "Se activan al cargar un diseño VHDL (un .bit subido directamente no los admite)."
     : !state.connected ? "Sin conexión con la placa: se reintenta automáticamente…" : "";
 }
 function connectControls() {
   const proto = location.protocol === "https:" ? "wss" : "ws";
-  ws = new WebSocket(`${proto}://${location.host}/ws/controls`);
+  const mine = watched;
+  if (ws) { ws.onclose = null; ws.close(); }
+  ws = new WebSocket(`${proto}://${location.host}/ws/controls?board=${encodeURIComponent(mine)}`);
   ws.onmessage = (ev) => renderControls(JSON.parse(ev.data));
-  ws.onclose = () => { $("ctl-set").disabled = true; setTimeout(connectControls, 2000); };
+  ws.onclose = () => { $("ctl-set").disabled = true; setTimeout(() => { if (watched === mine) connectControls(); }, 2000); };
 }
 
 function render(job) {
@@ -178,6 +288,7 @@ async function poll(id) {
 
 $("form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
+  if (turn.state !== "active") return showErrors(["Necesitas un turno para enviar un diseño."]);
   const body = new FormData();
   body.append("file", $("file").files[0]);
   body.append("clock", $("clock").value);
@@ -192,7 +303,7 @@ $("form").addEventListener("submit", async (ev) => {
 });
 
 buildControls();
-loadConfig().then(connectControls);
+loadConfig().then(async () => { await refresh(); renderTurn(); });
 </script>
 </body>
 </html>

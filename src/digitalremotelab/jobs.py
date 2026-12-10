@@ -1,9 +1,14 @@
 """Cola de trabajos del laboratorio: compilar y/o cargar un diseño, de uno en uno.
 
-Con una sola placa (etapa 2) hay un único hilo trabajador: los envíos se encolan y se atienden por
-orden. La validación (VHDL o cabecera del .bit) se hace al enviar, para que el alumno vea el
-error al momento y no ocupe un sitio de la cola con un diseño inválido. Los turnos por usuario y el
-reparto entre varias placas llegan en las etapas 3 y 4.
+Cada placa tiene su propio hilo trabajador: los envíos a una placa se atienden por orden y las
+placas trabajan en paralelo (con un máximo de compilaciones simultáneas, porque Vivado pesa). La
+validación (VHDL o cabecera del .bit) se hace al enviar, para que el alumno vea el error al momento
+y no ocupe un sitio de la cola con un diseño inválido.
+
+Etapa 4: cada trabajo puede tener un dueño (la sesión del alumno). Al terminar su turno se cancelan
+sus trabajos (`cancel_board`): lo pendiente no llega a ejecutarse y lo que ya compilaba se descarta.
+Una cerradura por placa impide que se programe un diseño mientras se reinicia la placa, así que
+nunca se carga el diseño de un alumno en la placa de otro.
 """
 
 from __future__ import annotations
@@ -38,12 +43,19 @@ class JobNotFound(DRLError):
     """No existe ese trabajo."""
 
 
+class JobBusy(DRLError):
+    """El usuario ya tiene un trabajo en curso."""
+
+
 class JobState(str, Enum):
     QUEUED = "queued"
     COMPILING = "compiling"
     PROGRAMMING = "programming"
     DONE = "done"
     ERROR = "error"
+
+
+_ACTIVE_STATES = frozenset({JobState.QUEUED, JobState.COMPILING, JobState.PROGRAMMING})
 
 
 @dataclass
@@ -60,6 +72,9 @@ class Job:
     finished: float | None = None
     compile_s: float | None = None
     program_s: float | None = None
+    owner: str | None = None  # sesión del alumno (None: sin turnos, como en las etapas 2 y 3)
+    cancelled: bool = False
+    cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def to_dict(self, queue_position: int | None = None) -> dict:
         return {
@@ -87,30 +102,41 @@ class JobManager:
         max_queue: int = MAX_QUEUE,
         max_history: int = MAX_HISTORY,
         on_programmed: Callable[[Job], None] | None = None,
+        compile_slots: int = 2,
     ) -> None:
         self._lab = lab
+        self._compile_slots = threading.BoundedSemaphore(compile_slots)
+        self._executors: dict[str, ThreadPoolExecutor] = {}
+        self._board_locks: dict[str, threading.Lock] = {}
         self._max_queue = max_queue
         self._max_history = max_history
         self._on_programmed = on_programmed
         self._jobs: OrderedDict[str, Job] = OrderedDict()
         self._pending: list[str] = []
         self._lock = threading.Lock()
-        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="drl-job")
 
     # --- envío ---------------------------------------------------------------------------------
 
     def submit_vhdl(
-        self, vhdl: str, board_id: str | None = None, clock_mode: str = DEFAULT_CLOCK_MODE
+        self,
+        vhdl: str,
+        board_id: str | None = None,
+        clock_mode: str = DEFAULT_CLOCK_MODE,
+        owner: str | None = None,
     ) -> Job:
         board = self._lab.config.board(board_id)
+        self._check_not_busy(owner)
         # Mismas comprobaciones que hará el compilador: errores inmediatos y en español.
         generate_wrapper(check_vhdl(vhdl), board.model, clock_mode)
-        job = Job(new_job_id(), "vhdl", board.id, clock_mode)
+        job = Job(new_job_id(), "vhdl", board.id, clock_mode, owner=owner)
         return self._enqueue(job, lambda: self._run_vhdl(job, vhdl))
 
-    def submit_bitstream(self, data: bytes, board_id: str | None = None) -> Job:
+    def submit_bitstream(
+        self, data: bytes, board_id: str | None = None, owner: str | None = None
+    ) -> Job:
         board = self._lab.config.board(board_id)
-        job = Job(new_job_id(), "bit", board.id, None)
+        self._check_not_busy(owner)
+        job = Job(new_job_id(), "bit", board.id, None, owner=owner)
         folder = Path(self._lab.config.work_dir) / job.id
         # Se valida antes de encolar: un .bit de otra FPGA no llega nunca a la placa.
         folder.mkdir(parents=True, exist_ok=False)
@@ -125,6 +151,43 @@ class JobManager:
         job.design_name = info.design_name
         return self._enqueue(job, lambda: self._run_bitstream(job, path))
 
+    def _check_not_busy(self, owner: str | None) -> None:
+        if owner is None:
+            return
+        with self._lock:
+            if any(
+                j.owner == owner and j.state in _ACTIVE_STATES and not j.cancelled
+                for j in self._jobs.values()
+            ):
+                raise JobBusy("Ya tienes un diseño en curso. Espera a que termine.")
+
+    def _executor_for(self, board_id: str) -> ThreadPoolExecutor:
+        with self._lock:
+            if board_id not in self._executors:
+                self._executors[board_id] = ThreadPoolExecutor(
+                    max_workers=1, thread_name_prefix=f"drl-job-{board_id}"
+                )
+            return self._executors[board_id]
+
+    def board_lock(self, board_id: str) -> threading.Lock:
+        """Cerradura de la placa: se toma al programarla y al reiniciarla al acabar el turno."""
+        with self._lock:
+            return self._board_locks.setdefault(board_id, threading.Lock())
+
+    def cancel_board(self, board_id: str, reason: str = "El turno ha terminado.") -> None:
+        """Cancela los trabajos de la placa: los pendientes no se ejecutan; los que compilan, se
+        descartan al terminar."""
+        with self._lock:
+            for job in self._jobs.values():
+                if job.board_id == board_id and job.state in _ACTIVE_STATES:
+                    job.cancelled = True
+                    job.cancel_event.set()  # si compila, se mata Vivado
+                    if job.state is JobState.QUEUED:
+                        job.state = JobState.ERROR
+                        job.errors = [reason]
+                        if job.id in self._pending:
+                            self._pending.remove(job.id)
+
     def _enqueue(self, job: Job, work: Callable[[], None]) -> Job:
         with self._lock:
             if len(self._pending) >= self._max_queue:
@@ -136,15 +199,16 @@ class JobManager:
                 if oldest in self._pending:
                     break
                 del self._jobs[oldest]
-        self._executor.submit(self._guard, job, work)
+        self._executor_for(job.board_id).submit(self._guard, job, work)
         return job
 
     # --- consulta ------------------------------------------------------------------------------
 
-    def get(self, job_id: str) -> dict:
+    def get(self, job_id: str, owner: str | None = None) -> dict:
+        """Estado de un trabajo. Con `owner`, solo lo ve su dueño (para los demás, no existe)."""
         with self._lock:
             job = self._jobs.get(job_id)
-            if job is None:
+            if job is None or (owner is not None and job.owner != owner):
                 raise JobNotFound(f"No existe el trabajo '{job_id}'.")
             position = self._pending.index(job_id) if job_id in self._pending else None
             return job.to_dict(position)
@@ -154,7 +218,10 @@ class JobManager:
             return len(self._pending)
 
     def shutdown(self) -> None:
-        self._executor.shutdown(wait=False, cancel_futures=True)
+        with self._lock:
+            executors = list(self._executors.values())
+        for executor in executors:
+            executor.shutdown(wait=False, cancel_futures=True)
 
     # --- trabajo -------------------------------------------------------------------------------
 
@@ -167,6 +234,9 @@ class JobManager:
         with self._lock:
             if job.id in self._pending:
                 self._pending.remove(job.id)
+        if job.cancelled:  # el turno terminó antes de empezar
+            self._set(job, state=JobState.ERROR, errors=job.errors or ["El turno ha terminado."])
+            return
         self._set(job, started=time.time())
         try:
             work()
@@ -180,9 +250,14 @@ class JobManager:
 
     def _run_vhdl(self, job: Job, vhdl: str) -> None:
         self._set(job, state=JobState.COMPILING)
-        result = self._lab.compile(
-            vhdl, job.board_id, job.clock_mode or DEFAULT_CLOCK_MODE, job_id=job.id
-        )
+        with self._compile_slots:
+            result = self._lab.compile(
+                vhdl,
+                job.board_id,
+                job.clock_mode or DEFAULT_CLOCK_MODE,
+                job_id=job.id,
+                cancel=job.cancel_event,
+            )
         self._set(job, compile_s=result.duration_s)
         if not result.ok or result.bitstream is None:
             self._set(job, state=JobState.ERROR, errors=list(result.errors))
@@ -193,12 +268,16 @@ class JobManager:
         self._program(job, path)
 
     def _program(self, job: Job, bitstream: Path) -> None:
-        self._set(job, state=JobState.PROGRAMMING)
-        info, result = self._lab.program(bitstream, job.board_id)
-        self._set(job, design_name=info.design_name, program_s=result.duration_s)
-        if not result.ok:
-            self._set(job, state=JobState.ERROR, errors=[result.error or "Fallo al programar."])
-            return
-        self._set(job, state=JobState.DONE)
-        if self._on_programmed:
-            self._on_programmed(job)
+        with self.board_lock(job.board_id):
+            if job.cancelled:  # el turno terminó mientras compilaba: no se toca la placa
+                self._set(job, state=JobState.ERROR, errors=["El turno ha terminado."])
+                return
+            self._set(job, state=JobState.PROGRAMMING)
+            info, result = self._lab.program(bitstream, job.board_id)
+            self._set(job, design_name=info.design_name, program_s=result.duration_s)
+            if not result.ok:
+                self._set(job, state=JobState.ERROR, errors=[result.error or "Fallo al programar."])
+                return
+            self._set(job, state=JobState.DONE)
+            if self._on_programmed:
+                self._on_programmed(job)

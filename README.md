@@ -31,7 +31,7 @@ intercambiables. Una placa que no esté en el catálogo puede definirse en `lab.
 | 1 | Validación de `.bit`, carga con `openFPGALoader`, captura de cámara, CLI `drl`, placa configurable, diseño de prueba para la Nexys | Hecha. Verificada el 17/11/2026 con una Nexys 4 y una webcam reales: todas las [comprobaciones](docs/etapa-1-verificacion.md) correctas |
 | 2 | Compilación en el servidor (Vivado en modo batch desde el VHDL de Digital) y backend web con vídeo en vivo | Escrita y verificada el 09/12/2026 con Nexys 4, cámara y Vivado 2022.2 reales: todas las [comprobaciones](docs/etapa-2-verificacion.md) correctas. Quedan decisiones de despliegue (memoria, usuario, limpieza de `work/`) |
 | 3 | Interruptores y pulsadores virtuales (por UART del FT2232), reloj del alumno en ejecución | Hecha y verificada con Vivado, Nexys 4 y cámara reales (09/12/2026, [comprobaciones](docs/etapa-3-verificacion.md)); falta reconectar el USB con la web abierta y pulsar los botones físicos delante de la cámara |
-| 4 | Turnos, sesiones, tiempo máximo, reinicio de la placa al terminar y varias placas | Pendiente |
+| 4 | Turnos, sesiones, tiempo máximo, reinicio de la placa al terminar y varias placas | Hecha y verificada con Vivado, Nexys 4 y cámara reales (10/12/2026, [comprobaciones](docs/etapa-4-verificacion.md)); el reparto entre varias placas, solo con placas simuladas ([diseño](docs/etapa-4-diseno.md)) |
 | 5 | Despliegue estable (servicio, HTTPS) y acceso restringido a alumnos (VPN o aula virtual) | Pendiente |
 
 ### Lo que hay hecho (etapa 1)
@@ -117,6 +117,29 @@ Desde otro equipo, de momento, con un túnel SSH: `ssh -L 8000:127.0.0.1:8000 se
     pulsadores, displays, vuelta a cero al subir otro diseño, panel desactivado con un `.bit` y
     dos navegadores sincronizados. Los interruptores físicos subidos no tienen efecto.
 
+### Lo que hay hecho (etapa 4: turnos, verificada con la Nexys 4)
+
+Según [docs/etapa-4-diseno.md](docs/etapa-4-diseno.md):
+
+- `scheduler.py`: una cola por modelo de placa y turno exclusivo por placa (10 min, una prórroga de
+  5 min solo si nadie espera, salida por inactividad). Una placa no se entrega al siguiente hasta
+  que termina su reinicio.
+- `jobs.py`: un hilo por placa, trabajos con dueño, un trabajo en curso por alumno, y una
+  cerradura por placa: si el turno acaba mientras compila, el diseño se descarta y nunca se
+  programa en la placa de otro.
+- `service.py` (`LabService`): une placas, cámaras, controles, trabajos y turnos. Al empezar un
+  turno los controles se ponen a cero; al terminar se cancela lo pendiente y se carga el diseño de
+  reposo.
+- Web: cada navegador es un alumno anónimo con cookie de sesión (sustituible en la etapa 5).
+  `/api/turn`, `/api/boards`, controles y vídeo por placa (`?board=`); quien no tiene el turno solo
+  mira. La página tiene el panel de turno con cuenta atrás.
+- `drl build-idle`: compila `examples/reposo.vhd` (todo apagado) para cada modelo y lo guarda en
+  `work/idle/<modelo>.bit`; es lo que se carga al terminar cada turno. Sin él la placa conserva el
+  último diseño y se avisa en el registro. Tarda unos 47 s por modelo con Vivado 2022.2.
+- `lab.toml`: `turn_s`, `extend_s`, `idle_timeout_s`, `queue_timeout_s`, `max_waiting` y
+  `compile_slots` (ver `config/lab.example.toml`).
+- Cambia `create_app`: ahora recibe un `LabService`. `POST /api/jobs` ya no acepta elegir placa.
+
 ### Pendiente
 
 - Etapa 3: desconectar y reconectar el USB de la placa con la web abierta (comprobación (j) de
@@ -131,7 +154,10 @@ Desde otro equipo, de momento, con un túnel SSH: `ssh -L 8000:127.0.0.1:8000 se
   `drl compile --snapshot` fallan hasta pararlo.
 - Acceso de los alumnos sin VPN ni acceso directo al servidor (proxy inverso o máquina
   intermedia, y LTI 1.3 desde el aula virtual): a consultar con informática.
-- Etapas 3 a 5 (ver tabla) y las decisiones abiertas (ver "Decisiones de diseño").
+- Etapa 4: si un turno acaba mientras compila, Vivado sigue hasta el final y el siguiente alumno
+  de esa placa espera a que termine (observaciones en
+  [docs/etapa-4-verificacion.md](docs/etapa-4-verificacion.md)). Etapa 5 (ver tabla) y las
+  decisiones abiertas (ver "Decisiones de diseño").
 - Estudiar, como etapa opcional y aparte, un flujo abierto (Yosys + nextpnr-xilinx, vía openXC7)
   para Artix-7 que evite depender de Vivado.
 

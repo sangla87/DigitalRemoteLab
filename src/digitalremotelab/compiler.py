@@ -26,8 +26,9 @@ import shutil
 import signal
 import struct
 import subprocess
+import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Protocol
@@ -106,6 +107,8 @@ class CompileJob:
     vhdl: str
     board: BoardConfig
     clock_mode: str = DEFAULT_CLOCK_MODE
+    # Si se activa durante la compilación (el turno del alumno terminó), se mata Vivado.
+    cancel: threading.Event | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True)
@@ -116,6 +119,7 @@ class CompileResult:
     errors: tuple[str, ...] = ()  # mensajes para el alumno
     duration_s: float = 0.0
     timed_out: bool = False
+    cancelled: bool = False
 
     @property
     def log_path(self) -> Path:
@@ -221,7 +225,7 @@ class VivadoCompiler:
         command += ["-source", "build.tcl"]
 
         started = time.monotonic()
-        timed_out = False
+        timed_out = cancelled = False
         with open(job_dir / LOG_NAME, "wb") as log:
             try:
                 proc = subprocess.Popen(
@@ -236,14 +240,22 @@ class VivadoCompiler:
                 )
             except OSError as exc:
                 raise CompileError(f"No se pudo ejecutar Vivado: {exc}") from exc
-            try:
-                returncode = proc.wait(timeout=self._config.compile_timeout_s)
-            except subprocess.TimeoutExpired:
-                timed_out = True
-                os.killpg(proc.pid, signal.SIGKILL)
-                proc.wait()
-                returncode = -signal.SIGKILL
+            returncode: int | None = None
+            while returncode is None:
+                try:
+                    returncode = proc.wait(timeout=0.25)
+                except subprocess.TimeoutExpired:
+                    timed_out = time.monotonic() - started > self._config.compile_timeout_s
+                    cancelled = job.cancel is not None and job.cancel.is_set()
+                    if timed_out or cancelled:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                        proc.wait()
+                        returncode = -signal.SIGKILL
         duration = time.monotonic() - started
+        if cancelled:
+            return CompileResult(
+                False, job_dir, None, ("La compilación se canceló.",), duration, cancelled=True
+            )
         return self._result(job_dir, returncode, timed_out, duration)
 
     def _result(self, job_dir: Path, returncode: int, timed_out: bool, duration: float):

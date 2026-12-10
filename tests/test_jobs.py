@@ -145,3 +145,109 @@ def test_history_is_bounded(tmp_path):
 
 def test_compile_result_type_is_used_by_blocking_compiler_signature():
     assert CompileResult  # el BlockingCompiler delega en FakeCompiler y devuelve CompileResult
+
+
+# --- Turnos (etapa 4): dueños, cancelación y una cola por placa -------------------------------
+
+
+def test_jobs_belong_to_their_owner_and_only_one_at_a_time(tmp_path):
+    compiler = BlockingCompiler(FakeCompiler(str(tmp_path / "work")))
+    manager, _ = make(tmp_path, compiler=compiler)
+    from digitalremotelab.jobs import JobBusy
+
+    job = manager.submit_vhdl(STUDENT, owner="ana")
+    with pytest.raises(JobBusy):
+        manager.submit_vhdl(STUDENT, owner="ana")
+    assert manager.submit_vhdl(STUDENT, owner="beto").owner == "beto"  # otro dueño, sin problema
+    with pytest.raises(JobNotFound):
+        manager.get(job.id, owner="beto")
+    assert manager.get(job.id, owner="ana")["id"] == job.id
+    compiler.release.set()
+    wait_for(manager, job.id)
+    manager.submit_vhdl(STUDENT, owner="ana")  # al terminar el anterior ya puede enviar otro
+    manager.shutdown()
+
+
+def test_cancelling_the_board_discards_a_design_that_was_compiling(tmp_path):
+    compiler = BlockingCompiler(FakeCompiler(str(tmp_path / "work")))
+    manager, programmer = make(tmp_path, compiler=compiler)
+    job = manager.submit_vhdl(STUDENT, owner="ana")
+    wait_for(manager, job.id, states=("compiling",))
+    manager.cancel_board(job.board_id)
+    compiler.release.set()
+    done = wait_for(manager, job.id)
+    assert done["state"] == "error" and "turno" in " ".join(done["errors"])
+    assert programmer.programmed == []  # nunca se programa en una placa que ya no es suya
+    manager.shutdown()
+
+
+def test_cancelling_the_board_drops_the_jobs_still_in_the_queue(tmp_path):
+    compiler = BlockingCompiler(FakeCompiler(str(tmp_path / "work")))
+    manager, programmer = make(tmp_path, compiler=compiler)
+    first = manager.submit_vhdl(STUDENT, owner="ana")
+    wait_for(manager, first.id, states=("compiling",))
+    second = manager.submit_vhdl(STUDENT, owner="beto")
+    manager.cancel_board(first.board_id)
+    assert manager.get(second.id)["state"] == "error" and manager.queue_length() == 0
+    compiler.release.set()
+    wait_for(manager, first.id)
+    time.sleep(0.1)
+    assert programmer.programmed == []
+    manager.shutdown()
+
+
+def test_the_board_lock_keeps_programming_and_reset_apart(tmp_path):
+    manager, programmer = make(tmp_path)
+    with manager.board_lock("n1"):
+        job = manager.submit_vhdl(STUDENT, owner="ana")
+        wait_for(manager, job.id, states=("programming", "compiling"))
+        time.sleep(0.2)
+        assert manager.get(job.id)["state"] in ("compiling", "programming")
+        assert programmer.programmed == []  # espera la cerradura: la placa se está reiniciando
+    wait_for(manager, job.id)
+    assert len(programmer.programmed) == 1
+    manager.shutdown()
+
+
+def test_two_boards_work_in_parallel(tmp_path):
+    config = LabConfig(
+        boards=(BoardConfig(id="a", model="nexys4"), BoardConfig(id="b", model="nexys4")),
+        work_dir=str(tmp_path / "work"),
+    )
+    compiler = BlockingCompiler(FakeCompiler(config.work_dir))
+    programmer = FakeProgrammer()
+    manager = JobManager(Lab(config, programmer, lambda b: None, compiler))
+    one = manager.submit_vhdl(STUDENT, board_id="a")
+    two = manager.submit_vhdl(STUDENT, board_id="b")
+    wait_for(manager, one.id, states=("compiling",))
+    wait_for(manager, two.id, states=("compiling",))  # b no espera a que acabe a
+    compiler.release.set()
+    wait_for(manager, one.id)
+    wait_for(manager, two.id)
+    assert sorted(b for b, _ in programmer.programmed) == ["a", "b"]
+    manager.shutdown()
+
+
+def test_cancelling_the_board_signals_the_running_compilation(tmp_path):
+    seen = {}
+
+    class Watching:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def compile(self, job):
+            seen["cancel"] = job.cancel
+            assert job.cancel.wait(5), "no se avisó a la compilación"
+            return self.inner.compile(job)
+
+    config = LabConfig(boards=(NEXYS,), work_dir=str(tmp_path / "work"))
+    programmer = FakeProgrammer()
+    lab = Lab(config, programmer, lambda b: None, Watching(FakeCompiler(config.work_dir)))
+    manager = JobManager(lab)
+    job = manager.submit_vhdl(STUDENT, owner="ana")
+    wait_for(manager, job.id, states=("compiling",))
+    manager.cancel_board(job.board_id)
+    done = wait_for(manager, job.id)
+    assert seen["cancel"].is_set() and done["state"] == "error"
+    assert programmer.programmed == []
+    manager.shutdown()
