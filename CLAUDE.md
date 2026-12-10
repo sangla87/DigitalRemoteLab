@@ -17,6 +17,10 @@ canal B `if01` = UART, canal A `if00` = JTAG, a la vez) y código verificado con
 cámara reales (09/12/2026, `docs/etapa-3-verificacion.md`); falta reconectar el USB con la web
 abierta y pulsar los botones físicos (hace falta alguien junto a la placa).
 
+Etapa 4 (turnos, sesiones y varias placas) en la rama `etapa-4`: diseño en `docs/etapa-4-diseno.md`,
+verificada con Vivado, la Nexys 4 y la cámara (10/12/2026, `docs/etapa-4-verificacion.md`); el
+reparto entre varias placas solo se ha probado con placas simuladas.
+
 ## Comandos
 
 ```bash
