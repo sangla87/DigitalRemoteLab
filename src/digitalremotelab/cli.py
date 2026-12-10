@@ -180,11 +180,15 @@ def _cmd_serve(lab: Lab, args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+    import logging
+
     from digitalremotelab.camera import FakeCamera, OpenCVCamera
     from digitalremotelab.controls import Controls, FakeTransport, SerialTransport
     from digitalremotelab.service import LabService
     from digitalremotelab.stream import CameraStream
 
+    # Los avisos del laboratorio (turnos, reposo, UART) salen con nivel y módulo.
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s:     %(name)s: %(message)s")
     streams: dict[str, CameraStream] = {}
     controls: dict[str, Controls] = {}
     for board in lab.config.boards:

@@ -65,7 +65,7 @@ entradas: Vivado elimina `ctrl_rx` entero (`Synth 8-3332` en sus registros), `Pl
 | l | Correcta | Sin `work/idle/nexys4.bit`: aviso «No hay diseño de reposo…» en el registro, la placa queda libre y se puede volver a pedir turno |
 | m | Correcta | Vídeo MJPEG durante un cambio de turno con carga del reposo: 126 fotogramas en 25 s (5 fps), hueco máximo 0,20 s; la página no recarga el vídeo |
 
-Problemas encontrados (sin cambios en esta rama: no fallan solo con hardware, se reproducen con
+Problemas encontrados (en esa rama no se cambió código: no fallan solo con hardware, se reproducen con
 los simulados):
 
 - **Una compilación descartada retrasa al siguiente alumno.** Al acabar el turno, Vivado sigue
@@ -85,3 +85,13 @@ los simulados):
 
 Commits pequeños en `hw/turnos`; PR hacia `etapa-4`; informe con la tabla a–m, los problemas
 encontrados y sus arreglos, y los tiempos reales de `drl build-idle`.
+
+## Arreglos posteriores (10/12/2026, pendientes de comprobar con Vivado real)
+
+- **Compilación descartada:** al terminar el turno se mata Vivado (grupo de procesos, igual que
+  con `compile_timeout_s`), así que el siguiente alumno ya no espera a que acabe. Probado con un
+  Vivado simulado; falta ver con el real que el hueco de ~28 s de la comprobación (h) desaparece.
+- **Página:** al acabar el turno deja de consultar el trabajo anterior y, al empezar uno nuevo,
+  borra el aviso «Tu turno ha terminado».
+- **Registro:** `drl serve` configura `logging` (nivel INFO con módulo), así que salen los avisos
+  y los mensajes de turnos.

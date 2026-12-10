@@ -226,3 +226,28 @@ def test_two_boards_work_in_parallel(tmp_path):
     wait_for(manager, two.id)
     assert sorted(b for b, _ in programmer.programmed) == ["a", "b"]
     manager.shutdown()
+
+
+def test_cancelling_the_board_signals_the_running_compilation(tmp_path):
+    seen = {}
+
+    class Watching:
+        def __init__(self, inner):
+            self.inner = inner
+
+        def compile(self, job):
+            seen["cancel"] = job.cancel
+            assert job.cancel.wait(5), "no se avisó a la compilación"
+            return self.inner.compile(job)
+
+    config = LabConfig(boards=(NEXYS,), work_dir=str(tmp_path / "work"))
+    programmer = FakeProgrammer()
+    lab = Lab(config, programmer, lambda b: None, Watching(FakeCompiler(config.work_dir)))
+    manager = JobManager(lab)
+    job = manager.submit_vhdl(STUDENT, owner="ana")
+    wait_for(manager, job.id, states=("compiling",))
+    manager.cancel_board(job.board_id)
+    done = wait_for(manager, job.id)
+    assert seen["cancel"].is_set() and done["state"] == "error"
+    assert programmer.programmed == []
+    manager.shutdown()

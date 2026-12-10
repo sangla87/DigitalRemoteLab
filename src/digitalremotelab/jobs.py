@@ -74,6 +74,7 @@ class Job:
     program_s: float | None = None
     owner: str | None = None  # sesión del alumno (None: sin turnos, como en las etapas 2 y 3)
     cancelled: bool = False
+    cancel_event: threading.Event = field(default_factory=threading.Event, repr=False)
 
     def to_dict(self, queue_position: int | None = None) -> dict:
         return {
@@ -180,6 +181,7 @@ class JobManager:
             for job in self._jobs.values():
                 if job.board_id == board_id and job.state in _ACTIVE_STATES:
                     job.cancelled = True
+                    job.cancel_event.set()  # si compila, se mata Vivado
                     if job.state is JobState.QUEUED:
                         job.state = JobState.ERROR
                         job.errors = [reason]
@@ -250,7 +252,11 @@ class JobManager:
         self._set(job, state=JobState.COMPILING)
         with self._compile_slots:
             result = self._lab.compile(
-                vhdl, job.board_id, job.clock_mode or DEFAULT_CLOCK_MODE, job_id=job.id
+                vhdl,
+                job.board_id,
+                job.clock_mode or DEFAULT_CLOCK_MODE,
+                job_id=job.id,
+                cancel=job.cancel_event,
             )
         self._set(job, compile_s=result.duration_s)
         if not result.ok or result.bitstream is None:

@@ -173,7 +173,12 @@ function applyTurn(next) {
   const was = turn.state, board = turn.board;
   turn = next;
   countdown = next.remaining_s || 0;
-  if (was === "active" && next.state !== "active") { $("status").textContent = "Tu turno ha terminado. La placa vuelve a reposo."; $("send").disabled = false; }
+  if (was === "active" && next.state !== "active") {
+    clearTimeout(timer);  // deja de consultar el trabajo: ya no es tuyo
+    $("status").textContent = "Tu turno ha terminado. La placa vuelve a reposo.";
+    $("send").disabled = false;
+  }
+  if (was !== "active" && next.state === "active") $("status").textContent = "";
   if (next.state === "active" && next.board !== board) watch(next.board);
   renderTurn();
 }
