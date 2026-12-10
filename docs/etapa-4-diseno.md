@@ -1,6 +1,8 @@
 # Etapa 4: turnos, sesiones y varias placas
 
-Estado: **decisiones aprobadas** (09/12/2026); implementado con hardware simulado.
+Estado: **decisiones aprobadas** (09/12/2026); implementado y verificado con la Nexys 4, Vivado y
+la cámara ([etapa-4-verificacion.md](etapa-4-verificacion.md)); varias placas, solo con placas
+simuladas.
 
 ## Decisiones
 

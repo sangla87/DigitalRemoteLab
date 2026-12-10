@@ -36,6 +36,51 @@ confirmar, nunca escribir en la flash, sin números de serie en commits ni PR.
 | l | Quitar `work/idle/<modelo>.bit` y terminar un turno | Aviso en el registro y la placa libre; no se rompe nada |
 | m | Mismo comportamiento con la cámara: el vídeo sigue sin cortes durante el cambio de turno | Sin cortes visibles |
 
+## Resultados (10/12/2026, Nexys 4, Vivado 2022.2, cámara Logitech)
+
+Dos Chromium sin interfaz con perfiles (y cookies) distintos, manejados por DevTools: la página
+real hace su latido, sus clics, sus subidas y el cierre de pestaña. Durante las pruebas,
+`turn_s = 90`, `idle_timeout_s = 30` y `queue_timeout_s = 10`; al terminar, `lab.toml` quedó con
+los valores reales (600, 120 y 30). Las líneas de tiempo se tomaron cada 0,15 s de `/api/boards` y
+de la cámara (cuenta del contador leída en LED0..3).
+
+**Preparación.** `pytest` correcto. `drl build-idle`: **46,7 s** (Vivado 2022.2, Nexys 4) y crea
+`work/idle/nexys4.bit`. Avisos nuevos respecto a un diseño normal, todos esperados en un diseño sin
+entradas: Vivado elimina `ctrl_rx` entero (`Synth 8-3332` en sus registros), `Place 30-2953` y un
+`timing.rpt` sin rutas (NA). Ningún fallo solo con hardware real: no ha hecho falta cambiar código.
+
+| # | Resultado | Detalle |
+|---|---|---|
+| a | Correcta | `drl program work/idle/nexys4.bit` en 5,3 s; en la foto solo se ven los LED de alimentación y DONE (LED y displays apagados) |
+| b | Correcta | Navegador 1: turno inmediato, cuenta atrás desde 1:30, subida y controles (se activan al cargar el diseño) |
+| c | Correcta | Navegador 2: «En cola: posición 1 de 1», vídeo, controles en solo lectura y SW0 del 1 en directo |
+| d | Correcta | El 1 sube `contador.vhd` (compila y carga) y SW0 = 1: cuenta a 1 Hz. El panel del 2 está desactivado y una orden forzada por el WebSocket se rechaza («No tienes el turno de esta placa») |
+| e | Correcta | «Terminar turno»: a 1,1 s la placa pasa a `resetting` (LED borrados al reconfigurar), carga el reposo y a 6,4 s el 2 recibe el turno, con controles a cero y desactivados |
+| f | Correcta | El 2 sube su diseño: durante los 56 s de compilación la placa sigue en reposo (cuenta 0) y luego cuenta a 1 Hz; las órdenes del 1 no tienen efecto |
+| g | Correcta | Al llegar a 0:00 se pierde el turno, la página avisa («Tu turno ha terminado…») y la placa carga el reposo y queda libre a los ~5 s |
+| h | Correcta | Terminar el turno a los 10 s de compilar: el trabajo acaba en error «El turno ha terminado.» con `program_s` nulo (nunca se programó) |
+| i | Correcta | Cerrar la pestaña con turno: a los 30 s la placa pasa a `resetting` y a los 35,4 s el 2 (en cola) recibe el turno |
+| j | Correcta | Cerrar la pestaña en cola: sale de la cola a los 10,2 s |
+| k | Correcta | Con alguien en cola el botón está desactivado (y la API responde 409). Sin cola: de 0:46 a 5:44, una sola vez; la segunda, «Ya has usado la prórroga de este turno.» |
+| l | Correcta | Sin `work/idle/nexys4.bit`: aviso «No hay diseño de reposo…» en el registro, la placa queda libre y se puede volver a pedir turno |
+| m | Correcta | Vídeo MJPEG durante un cambio de turno con carga del reposo: 126 fotogramas en 25 s (5 fps), hueco máximo 0,20 s; la página no recarga el vídeo |
+
+Problemas encontrados (sin cambios en esta rama: no fallan solo con hardware, se reproducen con
+los simulados):
+
+- **Una compilación descartada retrasa al siguiente alumno.** Al acabar el turno, Vivado sigue
+  compilando hasta el final, y como cada placa tiene un solo hilo de trabajos, el diseño del
+  siguiente alumno espera: en (h) su compilación empezó 28 s después de subirlo (82 s en total en
+  lugar de ~55). Con el turno de 90 s le quedó muy justo; con 600 s es menos grave, pero cada
+  compilación descartada le quita hasta ~50 s. Arreglo posible: matar Vivado al cancelar (como ya
+  se hace al superar `compile_timeout_s`).
+- **Mensajes viejos en la página.** En (h), tras «Terminar turno» la página vuelve a mostrar
+  «Compilando con Vivado…» hasta que Vivado acaba (~40 s) y solo entonces el error. Y al recibir
+  un turno nuevo sigue visible «Tu turno ha terminado…» del anterior.
+- **Registro.** `drl serve` no configura `logging`: los avisos salen sin nivel ni módulo y los
+  `INFO` de turnos («Turno empezado…») no aparecen. Sigue el ruido de «Corrupt JPEG data» de la
+  cámara.
+
 ## Entrega
 
 Commits pequeños en `hw/turnos`; PR hacia `etapa-4`; informe con la tabla a–m, los problemas
