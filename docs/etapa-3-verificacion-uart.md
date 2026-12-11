@@ -39,7 +39,7 @@ Si `drl serve` está en marcha, páralo: tiene la cámara abierta y `drl snapsho
 
 ### Resultados (09/12/2026, Nexys 4)
 
-Correctas a–g; (h), reconectar el USB, queda pendiente.
+Correctas a–g. (h), reconectar el USB, se hizo el 11/12/2026: ver más abajo.
 
 - Canales: `...-if00-port0` → `ttyUSB0` es el **JTAG** (canal A: `openFPGALoader` le quita el
   driver serie mientras programa y el kernel lo vuelve a crear después) y
@@ -50,6 +50,20 @@ Correctas a–g; (h), reconectar el USB, queda pendiente.
 - (d) y (g): la UART sigue abierta durante la carga; mientras la FPGA se reconfigura (unos 5 s) no
   hay eco y vuelve solo, sin reabrir el puerto ni errores de escritura.
 - `dmesg` y `journalctl -k` no se pueden leer sin privilegios en el servidor (`dmesg_restrict`).
+
+### (h) Reconexión del USB (11/12/2026, Nexys 4)
+
+Correcta. Con `drl serve` en marcha y la UART abierta, se desconectó el USB ~10 s y se volvió a
+conectar:
+
+- Las dos rutas `by-id` desaparecen y vuelven con el mismo nombre (`...-if00-port0` y
+  `...-if01-port0`).
+- El número cambia: la UART pasó de `ttyUSB3` a `ttyUSB1`, y el JTAG sigue en `ttyUSB0`.
+- El servidor reabre la UART solo, ~1 s después de que vuelva la ruta, y los controles vuelven a
+  llegar a la placa.
+- (a) y (c) se repitieron en la práctica a través de la web: los controles virtuales mueven el
+  contador por esa UART.
+- La FPGA pierde el diseño al quedarse sin alimentación: ver (j) en `etapa-3-verificacion.md`.
 
 ## Qué entregar
 

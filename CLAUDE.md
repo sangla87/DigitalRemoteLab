@@ -14,8 +14,8 @@ cámara reales (09/12/2026, `docs/etapa-2-verificacion.md`); quedan decisiones d
 Etapa 3 (controles virtuales por UART) en la rama `etapa-3`: diseño aprobado
 (`docs/etapa-3-diseno.md`), UART comprobada con la Nexys 4 (`docs/etapa-3-verificacion-uart.md`:
 canal B `if01` = UART, canal A `if00` = JTAG, a la vez) y código verificado con Vivado, placa y
-cámara reales (09/12/2026, `docs/etapa-3-verificacion.md`); falta reconectar el USB con la web
-abierta y pulsar los botones físicos (hace falta alguien junto a la placa).
+cámara reales (09/12/2026, `docs/etapa-3-verificacion.md`); reconexión del USB y botones físicos
+comprobados el 11/12/2026 (al reconectar, la FPGA pierde el diseño y la web aún no lo detecta).
 
 Etapa 4 (turnos, sesiones y varias placas) en la rama `etapa-4`: diseño en `docs/etapa-4-diseno.md`,
 verificada con Vivado, la Nexys 4 y la cámara (10/12/2026, `docs/etapa-4-verificacion.md`); el
