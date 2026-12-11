@@ -86,7 +86,7 @@ los simulados):
 Commits pequeños en `hw/turnos`; PR hacia `etapa-4`; informe con la tabla a–m, los problemas
 encontrados y sus arreglos, y los tiempos reales de `drl build-idle`.
 
-## Arreglos posteriores (10/12/2026, pendientes de comprobar con Vivado real)
+## Arreglos posteriores (10/12/2026, comprobados con Vivado real el 11/12/2026)
 
 - **Compilación descartada:** al terminar el turno se mata Vivado (grupo de procesos, igual que
   con `compile_timeout_s`), así que el siguiente alumno ya no espera a que acabe. Probado con un
@@ -95,3 +95,30 @@ encontrados y sus arreglos, y los tiempos reales de `drl build-idle`.
   borra el aviso «Tu turno ha terminado».
 - **Registro:** `drl serve` configura `logging` (nivel INFO con módulo), así que salen los avisos
   y los mensajes de turnos.
+
+### Comprobación con Vivado real (11/12/2026, Nexys 4, rama `hw/pruebas-fisicas`)
+
+Repetida (h) con `turn_s = 300`, `idle_timeout_s = 30` y `queue_timeout_s = 10`, y dos Chromium
+sin interfaz con cookies distintas:
+
+1. El 1 pide turno y el 2 se pone en cola.
+2. El 1 sube `contador.vhd` y, a los 10 s de «Compilando con Vivado…», pulsa «Terminar turno».
+3. El 2 sube el suyo en cuanto ve «Tienes el turno».
+
+Resultados:
+
+- **Vivado del 1:** `pgrep -f vivado` deja de encontrar sus 3 procesos 0,6 s después de terminar el turno.
+- **Compilación del 2:** recibe el turno 5,8 s después (lo que tarda en cargarse el reposo). Su
+  compilación empieza 0,3 s después de subirlo; antes esperaba 28 s. Compila en 49 s, carga, y
+  aparece «Listo: tu diseño está en la placa».
+- **Página del 1 tras terminar:** muestra «Tu turno ha terminado. La placa vuelve a reposo.» y,
+  en los 60 s siguientes, no vuelve a aparecer «Compilando con Vivado…».
+- **Turno nuevo:** el 1 vuelve a pedir turno y el 2 termina el suyo. Al recibir el turno, el
+  aviso «Tu turno ha terminado…» del 1 desaparece (el estado queda vacío). Mientras espera en
+  cola, el aviso sigue visible.
+- **Registro:** salen «Turno empezado/terminado en la placa nexys1» y los avisos de la UART, con
+  nivel y módulo.
+
+Observación: si la página sigue abierta, `drl serve` no termina con SIGTERM, porque uvicorn espera
+a que se cierren el vídeo MJPEG y el WebSocket («Waiting for connections to close»). Hubo que
+pararlo con SIGKILL.
