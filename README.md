@@ -30,7 +30,7 @@ intercambiables. Una placa que no esté en el catálogo puede definirse en `lab.
 | 0 | Decisiones de diseño | Hecha (ver más abajo) |
 | 1 | Validación de `.bit`, carga con `openFPGALoader`, captura de cámara, CLI `drl`, placa configurable, diseño de prueba para la Nexys | Hecha. Verificada el 17/11/2026 con una Nexys 4 y una webcam reales: todas las [comprobaciones](docs/etapa-1-verificacion.md) correctas |
 | 2 | Compilación en el servidor (Vivado en modo batch desde el VHDL de Digital) y backend web con vídeo en vivo | Escrita y verificada el 09/12/2026 con Nexys 4, cámara y Vivado 2022.2 reales: todas las [comprobaciones](docs/etapa-2-verificacion.md) correctas. Quedan decisiones de despliegue (memoria, usuario, limpieza de `work/`) |
-| 3 | Interruptores y pulsadores virtuales (por UART del FT2232), reloj del alumno en ejecución | Hecha y verificada con Vivado, Nexys 4 y cámara reales (09/12/2026, [comprobaciones](docs/etapa-3-verificacion.md)); falta reconectar el USB con la web abierta y pulsar los botones físicos delante de la cámara |
+| 3 | Interruptores y pulsadores virtuales (por UART del FT2232), reloj del alumno en ejecución | Hecha y verificada con Vivado, Nexys 4 y cámara reales (09/12/2026, [comprobaciones](docs/etapa-3-verificacion.md)); reconexión del USB y botones físicos comprobados el 11/12/2026 |
 | 4 | Turnos, sesiones, tiempo máximo, reinicio de la placa al terminar y varias placas | Hecha y verificada con Vivado, Nexys 4 y cámara reales (10/12/2026, [comprobaciones](docs/etapa-4-verificacion.md)); el reparto entre varias placas, solo con placas simuladas ([diseño](docs/etapa-4-diseno.md)) |
 | 5 | Despliegue estable (servicio, HTTPS) y acceso restringido a alumnos (VPN o aula virtual) | Pendiente |
 
@@ -95,8 +95,8 @@ Desde otro equipo, de momento, con un túnel SSH: `ssh -L 8000:127.0.0.1:8000 se
   que la UART del USB se puede usar a la vez que el JTAG
   ([docs/etapa-3-verificacion-uart.md](docs/etapa-3-verificacion-uart.md)). Comprobado con la
   Nexys 4: el eco funciona (700 bytes sin fallos) y la UART (canal B, `if01`) sigue abierta y
-  funcionando mientras `openFPGALoader` programa por el JTAG (canal A, `if00`). Falta la prueba de
-  desconectar y reconectar el USB.
+  funcionando mientras `openFPGALoader` programa por el JTAG (canal A, `if00`). Al desconectar y
+  reconectar el USB, la ruta `by-id` vuelve igual y el servidor reabre la UART solo (11/12/2026).
 - Controles virtuales, según el diseño aprobado de [docs/etapa-3-diseno.md](docs/etapa-3-diseno.md)
   (los interruptores y pulsadores físicos se ignoran y solo el servidor abre la UART):
   - `hdl/wrapper/ctrl_rx.vhd` (+ banco de pruebas): trama de 5 bytes → interruptores, botones,
@@ -142,9 +142,12 @@ Según [docs/etapa-4-diseno.md](docs/etapa-4-diseno.md):
 
 ### Pendiente
 
-- Etapa 3: desconectar y reconectar el USB de la placa con la web abierta (comprobación (j) de
-  [docs/etapa-3-verificacion.md](docs/etapa-3-verificacion.md) y (h) de la de la UART) y pulsar
-  los botones físicos delante de la cámara; hace falta alguien junto a la placa.
+- Al desconectar y reconectar el USB, la Nexys 4 pierde el diseño (se alimenta por el USB), pero
+  la web no se entera: sigue diciendo «Listo» y el turno continúa con la placa sin configurar. Al
+  volver la UART tras un fallo, el servidor debería volver a cargar el último `.bit` del alumno (o
+  el reposo) y avisar en la página (ver (j) en [docs/etapa-3-verificacion.md](docs/etapa-3-verificacion.md)).
+- Con la página abierta, `drl serve` no termina con SIGTERM (uvicorn espera a que se cierren el
+  vídeo y el WebSocket).
 - Verificar también la Nexys 4 DDR con hardware real cuando esté disponible (la etapa 1 se ha
   verificado solo con la Nexys 4).
 - Etapa 2, despliegue: límite de memoria y usuario sin privilegios para Vivado, y política de
