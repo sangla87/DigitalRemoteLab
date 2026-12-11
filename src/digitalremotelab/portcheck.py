@@ -31,7 +31,7 @@ OUTPUTS = frozenset(
     }
 )
 
-RESERVED_ENTITIES = frozenset({"drl_top", "clock_gen"})
+RESERVED_ENTITIES = frozenset({"drl_top", "clock_gen", "ctrl_rx", "uart_rx"})
 ALLOWED_LIBRARIES = frozenset({"ieee", "work", "std"})
 ALLOWED_IEEE_PACKAGES = frozenset(
     {"std_logic_1164", "numeric_std", "std_logic_unsigned", "std_logic_arith", "numeric_bit"}

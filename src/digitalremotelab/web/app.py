@@ -5,6 +5,11 @@ Endpoints:
     GET  /api/config       placas, relojes disponibles y límites
     POST /api/jobs         sube un VHDL de Digital (.vhd/.vhdl) o un .bit; devuelve el trabajo
     GET  /api/jobs/{id}    estado del trabajo
+    GET  /api/controls     estado de los controles virtuales (interruptores, botones, reloj)
+    POST /api/controls     cambia un control: {"switch": [i, bool]}, {"button": [i, bool]},
+                           {"clock": modo} o {"pulse": true}
+    WS   /ws/controls      lo mismo en directo: las órdenes llegan como JSON y el estado se envía
+                           cada vez que cambia (también por otros clientes)
     GET  /api/snapshot     foto JPEG de la placa
     GET  /video            vídeo MJPEG en directo
 
@@ -18,10 +23,12 @@ import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Annotated, Any
 
-from fastapi import FastAPI, Form, HTTPException, UploadFile
+from fastapi import Body, FastAPI, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 
+from digitalremotelab.controls import Controls, ControlsError
 from digitalremotelab.errors import DRLError
 from digitalremotelab.jobs import JobManager, JobNotFound, JobQueueFull
 from digitalremotelab.lab import Lab
@@ -53,15 +60,42 @@ async def mjpeg_parts(
             await asyncio.sleep(1.0 / (2 * fps))
 
 
-def create_app(lab: Lab, stream: CameraStream, manager: JobManager | None = None) -> FastAPI:
-    manager = manager or JobManager(lab)
+def apply_command(controls: Controls, message: object) -> None:
+    """Aplica una orden de control recibida de la web. Lanza `ControlsError` si no es válida."""
+    if not isinstance(message, dict) or len(message) != 1:
+        raise ControlsError("Orden de control inválida.")
+    ((key, value),) = message.items()
+    if key in ("switch", "button"):
+        if not (isinstance(value, list) and len(value) == 2 and isinstance(value[1], bool)):
+            raise ControlsError(f"«{key}» necesita [índice, true|false].")
+        (controls.set_switch if key == "switch" else controls.set_button)(value[0], value[1])
+    elif key == "clock":
+        if not isinstance(value, str):
+            raise ControlsError("«clock» necesita el nombre de un modo de reloj.")
+        controls.set_clock(value)
+    elif key == "pulse":
+        controls.pulse()
+    else:
+        raise ControlsError(f"Orden de control desconocida: «{key}».")
+
+
+def create_app(
+    lab: Lab,
+    stream: CameraStream,
+    manager: JobManager | None = None,
+    controls: Controls | None = None,
+) -> FastAPI:
+    controls = controls or Controls()
+    manager = manager or JobManager(lab, on_programmed=controls.on_programmed)
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
         stream.start()
+        controls.start()
         try:
             yield
         finally:
+            controls.stop()
             stream.stop()
             manager.shutdown()
 
@@ -113,6 +147,38 @@ def create_app(lab: Lab, stream: CameraStream, manager: JobManager | None = None
     @app.get("/api/jobs/{job_id}")
     def job_status(job_id: str) -> dict:
         return manager.get(job_id)
+
+    @app.get("/api/controls")
+    def controls_state() -> dict:
+        return controls.snapshot()
+
+    @app.post("/api/controls")
+    def controls_command(command: Annotated[Any, Body()]) -> dict:
+        apply_command(controls, command)
+        return controls.snapshot()
+
+    @app.websocket("/ws/controls")
+    async def controls_socket(ws: WebSocket) -> None:
+        await ws.accept()
+        sent = -1
+        try:
+            while True:
+                if controls.version != sent:
+                    sent = controls.version
+                    await ws.send_json(controls.snapshot())
+                try:
+                    message = await asyncio.wait_for(ws.receive_json(), timeout=0.25)
+                except asyncio.TimeoutError:
+                    continue
+                except (ValueError, KeyError):  # JSON inválido o mensaje que no es texto
+                    await ws.send_json({"error": "Orden de control inválida."})
+                    continue
+                try:
+                    apply_command(controls, message)
+                except ControlsError as exc:
+                    await ws.send_json({"error": str(exc)})
+        except (WebSocketDisconnect, RuntimeError):
+            return
 
     @app.get("/api/snapshot")
     def snapshot() -> Response:

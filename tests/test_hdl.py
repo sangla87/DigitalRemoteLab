@@ -70,3 +70,73 @@ def test_clock_gen_testbench_passes_in_ghdl(tmp_path):
     output = result.stdout + result.stderr
     assert result.returncode == 0, output
     assert "banco de pruebas superado" in output
+
+
+UART = HDL.parent / "uart"
+UART_TEST = HDL.parent / "uart_test"
+
+
+@pytest.mark.skipif(shutil.which("ghdl") is None, reason="GHDL no está instalado")
+def test_uart_testbench_passes_in_ghdl(tmp_path):
+    files = [str(UART / "uart_rx.vhd"), str(UART / "uart_tx.vhd"), str(UART / "tb_uart.vhd")]
+
+    def run(command, *args):
+        cmd = ["ghdl", command, "--std=08", f"--workdir={tmp_path}", *args]
+        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+    assert run("-a", *files).returncode == 0
+    assert run("-e", "tb_uart").returncode == 0
+    result = run("-r", "tb_uart", "--stop-time=1ms")
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "banco de pruebas superado" in output
+
+
+@pytest.mark.parametrize("model", ["nexys4", "nexys4ddr"])
+def test_uart_test_xdc_uses_the_verified_pins(model):
+    from digitalremotelab.pins import PINS
+
+    text = (UART_TEST / f"{model}.xdc").read_text()
+    pins = dict(
+        (port, pin)
+        for pin, port in re.findall(
+            r"PACKAGE_PIN\s+(\w+)\s.*?get_ports\s*\{\s*([^\s}]+)\s*\}", text
+        )
+    )
+    assert set(pins) == {
+        "CLK100MHZ",
+        "UART_TXD_IN",
+        "UART_RXD_OUT",
+        *(f"LED[{i}]" for i in range(16)),
+    }
+    assert pins["UART_TXD_IN"] == "C4" and pins["UART_RXD_OUT"] == "D4"  # XDC maestros de Digilent
+    assert len(set(pins.values())) == len(pins)
+    for i in range(16):
+        assert pins[f"LED[{i}]"] == PINS[model][f"LED{i}"].pin
+
+
+def test_uart_probe_script_is_valid_python():
+    import py_compile
+
+    py_compile.compile(str(HDL.parent.parent / "scripts" / "uart_probe.py"), doraise=True)
+
+
+@pytest.mark.skipif(shutil.which("ghdl") is None, reason="GHDL no está instalado")
+def test_ctrl_rx_testbench_passes_in_ghdl(tmp_path):
+    wrapper = HDL.parent / "wrapper"
+    files = [
+        str(UART / "uart_rx.vhd"),
+        str(wrapper / "ctrl_rx.vhd"),
+        str(wrapper / "tb_ctrl_rx.vhd"),
+    ]
+
+    def run(command, *args):
+        cmd = ["ghdl", command, "--std=08", f"--workdir={tmp_path}", *args]
+        return subprocess.run(cmd, capture_output=True, text=True, check=False)
+
+    assert run("-a", *files).returncode == 0
+    assert run("-e", "tb_ctrl_rx").returncode == 0
+    result = run("-r", "tb_ctrl_rx", "--stop-time=3ms")
+    output = result.stdout + result.stderr
+    assert result.returncode == 0, output
+    assert "banco de pruebas superado" in output

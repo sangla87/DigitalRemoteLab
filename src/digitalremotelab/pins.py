@@ -16,6 +16,10 @@ from dataclasses import dataclass
 
 CLOCK_PORT = "CLK100MHZ"
 CLOCK_PIN = "E3"  # igual en las dos placas
+# UART del USB de programación (FT2232, canal B): igual en las dos placas, verificada contra los XDC
+# maestros. UART_TXD_IN es la línea que transmite el PC, es decir, una entrada de la FPGA.
+UART_PORT = "UART_TXD_IN"
+UART_PIN = "C4"
 BUTTON_NAMES = ("BTN0", "BTN1", "BTN2", "BTN3", "BTN4")  # C, U, L, R, D
 
 

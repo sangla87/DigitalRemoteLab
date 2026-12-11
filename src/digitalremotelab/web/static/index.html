@@ -23,6 +23,16 @@
   #status { margin-top:16px; }
   .state { font-weight:600; } .done { color:var(--ok); } .error { color:var(--bad); }
   ul.errors { margin:8px 0 0; padding-left:20px; color:var(--bad); font-family:ui-monospace, monospace; font-size:.85rem; word-break:break-word; }
+  .switches { display:grid; grid-template-columns:repeat(8, 1fr); gap:6px; margin:8px 0; }
+  .sw { display:flex; flex-direction:column; align-items:center; gap:2px; font-size:.75rem; color:var(--muted); }
+  .sw button { margin:0; padding:0; height:44px; width:100%; background:var(--bg); color:var(--fg); border:1px solid var(--line); }
+  .sw button[aria-pressed="true"] { background:var(--ok); color:#fff; border-color:var(--ok); }
+  .btns { display:grid; grid-template-columns:repeat(5, 1fr); gap:6px; margin:8px 0; }
+  .btns button, #pulse { margin:0; padding:10px 4px; touch-action:none; user-select:none; }
+  .btns button.down, #pulse.down { background:var(--ok); }
+  .row { display:flex; gap:8px; align-items:end; } .row > * { flex:1; }
+  #ctl-note { min-height:1.4em; }
+  fieldset:disabled { opacity:.5; } fieldset { border:0; padding:0; margin:0; }
   img#video { width:100%; border-radius:6px; background:#000; aspect-ratio:16/9; object-fit:contain; }
 </style>
 </head>
@@ -34,18 +44,41 @@
     <form id="form">
       <label for="file">Fichero (.vhd, .vhdl o .bit)</label>
       <input id="file" type="file" accept=".vhd,.vhdl,.bit" required>
-      <label for="clock">Reloj de tu circuito (<code>CLK</code>)</label>
+      <label for="clock">Reloj inicial de tu circuito (<code>CLK</code>)</label>
       <select id="clock"></select>
       <p class="muted" id="clock-help"></p>
       <button id="send" type="submit">Enviar a la placa</button>
     </form>
     <div id="status" aria-live="polite"></div>
-    <p class="muted">Los interruptores y pulsadores virtuales llegarán en una próxima etapa.</p>
   </section>
+  <div style="display:grid; gap:16px; align-content:start">
   <section class="card">
     <h2>Placa en directo</h2>
     <img id="video" src="/video" alt="Vídeo en directo de la placa">
   </section>
+  <section class="card" id="controls">
+    <h2>Controles virtuales</h2>
+    <p class="muted" id="ctl-note"></p>
+    <fieldset id="ctl-set" disabled>
+      <div class="switches" id="switches" role="group" aria-label="Interruptores SW15 a SW0"></div>
+      <div class="btns" id="btns" role="group" aria-label="Pulsadores">
+        <button type="button" data-i="1">BTNU</button>
+        <button type="button" data-i="2">BTNL</button>
+        <button type="button" data-i="0">BTNC</button>
+        <button type="button" data-i="3">BTNR</button>
+        <button type="button" data-i="4">BTND</button>
+      </div>
+      <div class="row">
+        <div>
+          <label for="live-clock">Reloj (<code>CLK</code>)</label>
+          <select id="live-clock"></select>
+        </div>
+        <button type="button" id="pulse" hidden>Pulso de reloj</button>
+      </div>
+    </fieldset>
+    <p class="muted">Los interruptores y pulsadores de la placa física no cuentan: tu circuito solo ve estos.</p>
+  </section>
+  </div>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
@@ -53,7 +86,7 @@ const CLOCK_TEXT = {
   "1khz": "1 kHz: para multiplexar displays de 7 segmentos.",
   "1hz": "1 Hz: se ve a simple vista (contadores, máquinas de estados).",
   "10hz": "10 Hz: más rápido, para pruebas largas.",
-  "manual": "Manual: un flanco por pulso del botón central de la placa.",
+  "manual": "Manual: un flanco por cada pulso del botón «Pulso de reloj» de la web.",
 };
 const STATE_TEXT = {
   queued: "En cola", compiling: "Compilando con Vivado…", programming: "Cargando en la placa…",
@@ -69,6 +102,56 @@ async function loadConfig() {
   $("clock").value = cfg.default_clock;
   const help = () => { $("clock-help").textContent = CLOCK_TEXT[$("clock").value] || ""; };
   $("clock").addEventListener("change", help); help();
+  $("live-clock").innerHTML = $("clock").innerHTML;
+}
+
+// --- Controles virtuales (WebSocket /ws/controls) ------------------------------------------------
+let ws = null, ctl = null;
+function ctlSend(message) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+}
+function buildControls() {
+  const box = $("switches");
+  for (let i = 15; i >= 0; i--) {
+    const cell = document.createElement("div");
+    cell.className = "sw";
+    const b = document.createElement("button");
+    b.type = "button"; b.setAttribute("aria-pressed", "false"); b.setAttribute("aria-label", `SW${i}`);
+    b.dataset.i = i;
+    b.addEventListener("click", () => ctlSend({ switch: [i, b.getAttribute("aria-pressed") !== "true"] }));
+    const t = document.createElement("span"); t.textContent = `SW${i}`;
+    cell.append(b, t); box.append(cell);
+  }
+  // Los pulsadores valen mientras se mantienen pulsados, como los de la placa.
+  document.querySelectorAll("#btns button").forEach((b) => {
+    const i = Number(b.dataset.i);
+    const set = (on) => { b.classList.toggle("down", on); ctlSend({ button: [i, on] }); };
+    b.addEventListener("pointerdown", (ev) => { b.setPointerCapture(ev.pointerId); set(true); });
+    ["pointerup", "pointercancel", "lostpointercapture"].forEach((e) => b.addEventListener(e, () => { if (b.classList.contains("down")) set(false); }));
+  });
+  const p = $("pulse");
+  p.addEventListener("pointerdown", () => { p.classList.add("down"); ctlSend({ pulse: true }); });
+  ["pointerup", "pointercancel", "pointerleave"].forEach((e) => p.addEventListener(e, () => p.classList.remove("down")));
+  $("live-clock").addEventListener("change", () => ctlSend({ clock: $("live-clock").value }));
+}
+function renderControls(state) {
+  ctl = state;
+  if (state.error) { $("ctl-note").textContent = state.error; return; }
+  document.querySelectorAll("#switches button").forEach((b) => b.setAttribute("aria-pressed", String(!!state.switches[Number(b.dataset.i)])));
+  document.querySelectorAll("#btns button").forEach((b) => b.classList.toggle("down", !!state.buttons[Number(b.dataset.i)]));
+  if (document.activeElement !== $("live-clock")) $("live-clock").value = state.clock;
+  $("pulse").hidden = state.clock !== "manual";
+  const usable = state.available && state.enabled;
+  $("ctl-set").disabled = !usable;
+  $("ctl-note").textContent = !state.available ? "Este laboratorio no tiene los controles virtuales configurados."
+    : !state.enabled ? "Se activan al cargar un diseño VHDL (un .bit subido directamente no los admite)."
+    : !state.connected ? "Sin conexión con la placa: se reintenta automáticamente…" : "";
+}
+function connectControls() {
+  const proto = location.protocol === "https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws/controls`);
+  ws.onmessage = (ev) => renderControls(JSON.parse(ev.data));
+  ws.onclose = () => { $("ctl-set").disabled = true; setTimeout(connectControls, 2000); };
 }
 
 function render(job) {
@@ -108,7 +191,8 @@ $("form").addEventListener("submit", async (ev) => {
   } catch (e) { $("send").disabled = false; showErrors(["No se pudo contactar con el servidor."]); }
 });
 
-loadConfig();
+buildControls();
+loadConfig().then(connectControls);
 </script>
 </body>
 </html>

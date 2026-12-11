@@ -4,6 +4,8 @@ Cada compilación vive en su propia carpeta `work/<id>/` con estos ficheros, tod
 
     student.vhd      el VHDL del alumno, ya validado con `portcheck`
     clock_gen.vhd    generador del reloj lento (de hdl/wrapper)
+    uart_rx.vhd      receptor UART (de hdl/uart)
+    ctrl_rx.vhd      decodificador de los controles virtuales (de hdl/wrapper)
     drl_top.vhd      envoltorio generado por `wrapper.py`
     constraints.xdc  pines de la placa
     build.tcl        script de Vivado (no contiene texto del alumno)
@@ -38,7 +40,14 @@ from digitalremotelab.wrapper import DEFAULT_CLOCK_MODE, generate_wrapper
 
 BITSTREAM_NAME = "drl.bit"
 LOG_NAME = "vivado.log"
-CLOCK_GEN_VHDL = Path(__file__).resolve().parents[2] / "hdl" / "wrapper" / "clock_gen.vhd"
+HDL_DIR = Path(__file__).resolve().parents[2] / "hdl"
+CLOCK_GEN_VHDL = HDL_DIR / "wrapper" / "clock_gen.vhd"
+# Ficheros fijos del laboratorio que acompañan siempre al diseño (nombre en la carpeta de trabajo).
+SUPPORT_VHDL = {
+    "clock_gen.vhd": CLOCK_GEN_VHDL,
+    "uart_rx.vhd": HDL_DIR / "uart" / "uart_rx.vhd",
+    "ctrl_rx.vhd": HDL_DIR / "wrapper" / "ctrl_rx.vhd",
+}
 # Celda de Vivado del registro que genera el reloj del alumno: instancia `clock_i` de wrapper.py y
 # señal `tog` de clock_gen.vhd (Vivado añade `_reg`). Verificado en la netlist con Vivado 2022.2.
 STUDENT_CLOCK_CELL = "clock_i/tog_reg"
@@ -57,6 +66,8 @@ set part {part}
 
 read_vhdl student.vhd
 read_vhdl clock_gen.vhd
+read_vhdl uart_rx.vhd
+read_vhdl ctrl_rx.vhd
 read_vhdl drl_top.vhd
 read_xdc  constraints.xdc
 
@@ -159,7 +170,8 @@ def prepare_job(job: CompileJob, work_dir: str | Path) -> Path:
     except FileExistsError:
         raise CompileError(f"Ya existe la compilación '{job.job_id}'.") from None
     (job_dir / "student.vhd").write_text(job.vhdl, encoding="utf-8")
-    shutil.copyfile(CLOCK_GEN_VHDL, job_dir / "clock_gen.vhd")
+    for name, source in SUPPORT_VHDL.items():
+        shutil.copyfile(source, job_dir / name)
     (job_dir / "drl_top.vhd").write_text(wrapper.vhdl, encoding="utf-8")
     (job_dir / "constraints.xdc").write_text(wrapper.xdc, encoding="utf-8")
     (job_dir / "build.tcl").write_text(
