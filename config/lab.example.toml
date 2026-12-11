@@ -16,6 +16,8 @@ compile_timeout_s = 900
 # latido en la cola, tamaño de la cola por modelo y compilaciones de Vivado a la vez.
 # turn_s = 600
 # extend_s = 300
+# La prórroga solo se puede pedir en los últimos extend_window_s segundos del turno.
+# extend_window_s = 180
 # idle_timeout_s = 120
 # queue_timeout_s = 30
 # max_waiting = 30

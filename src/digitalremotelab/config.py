@@ -32,6 +32,7 @@ _LAB_KEYS = {
     "compile_timeout_s",
     "turn_s",
     "extend_s",
+    "extend_window_s",
     "idle_timeout_s",
     "queue_timeout_s",
     "max_waiting",
@@ -124,6 +125,7 @@ class LabConfig:
     # Turnos (etapa 4): ver docs/etapa-4-diseno.md
     turn_s: float = 600.0
     extend_s: float = 300.0
+    extend_window_s: float = 180.0  # la prórroga solo se puede pedir en los últimos N s
     idle_timeout_s: float = 120.0
     queue_timeout_s: float = 30.0
     max_waiting: int = 30
@@ -222,7 +224,7 @@ def parse_config(data: dict[str, Any]) -> LabConfig:
         values["compile_timeout_s"] = float(
             _expect(lab["compile_timeout_s"], (int, float), "lab.compile_timeout_s")
         )
-    for key in ("turn_s", "extend_s", "idle_timeout_s", "queue_timeout_s"):
+    for key in ("turn_s", "extend_s", "extend_window_s", "idle_timeout_s", "queue_timeout_s"):
         if key in lab:
             value = float(_expect(lab[key], (int, float), f"lab.{key}"))
             if value <= 0:

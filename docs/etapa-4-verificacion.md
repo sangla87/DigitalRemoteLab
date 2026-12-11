@@ -122,3 +122,11 @@ Resultados:
 Observación: si la página sigue abierta, `drl serve` no termina con SIGTERM, porque uvicorn espera
 a que se cierren el vídeo MJPEG y el WebSocket («Waiting for connections to close»). Hubo que
 pararlo con SIGKILL.
+
+## Cambio posterior: la prórroga solo en los últimos 3 minutos (11/12/2026)
+
+Para que quien pida turno después no espere hasta 15 min, la prórroga solo se puede pedir cuando
+quedan 3 min o menos, una sola vez y sin nadie en cola. Cubierto con tests simulados. Para
+comprobarlo con la placa (con `turn_s` corto, p. ej. 90 y `extend_window_s = 30`): el botón
+«Prorrogar 5 min» está desactivado al empezar, se activa solo al entrar en la ventana, suma 5 min
+y vuelve a desactivarse; con un segundo navegador en cola no se activa.

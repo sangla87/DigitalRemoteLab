@@ -79,6 +79,7 @@ class Scheduler:
         *,
         turn_s: float = 600.0,
         extend_s: float = 300.0,
+        extend_window_s: float = 180.0,
         idle_timeout_s: float = 120.0,
         queue_timeout_s: float = 30.0,
         max_waiting: int = 30,
@@ -91,6 +92,7 @@ class Scheduler:
         self._queues: dict[str, list[Waiting]] = {s.model: [] for s in self._slots.values()}
         self.turn_s = turn_s
         self.extend_s = extend_s
+        self.extend_window_s = extend_window_s
         self.idle_timeout_s = idle_timeout_s
         self.queue_timeout_s = queue_timeout_s
         self.max_waiting = max_waiting
@@ -153,6 +155,11 @@ class Scheduler:
                 raise NoTurn("No tienes turno.")
             if slot.extended:
                 raise TurnConflict("Ya has usado la prórroga de este turno.")
+            if slot.expires - self._clock() > self.extend_window_s:
+                minutes = round(self.extend_window_s / 60)
+                raise TurnConflict(
+                    f"La prórroga solo está disponible en los últimos {minutes} minutos del turno."
+                )
             if self._queues[slot.model]:
                 raise TurnConflict("Hay alumnos esperando: no se puede prorrogar.")
             slot.expires += self.extend_s
@@ -313,7 +320,11 @@ class Scheduler:
                 "model": slot.model,
                 "board": slot.id,
                 "remaining_s": max(0, round(slot.expires - now)),
-                "can_extend": not slot.extended and not self._queues[slot.model],
+                "can_extend": (
+                    not slot.extended
+                    and not self._queues[slot.model]
+                    and slot.expires - now <= self.extend_window_s
+                ),
                 "extended": slot.extended,
                 "waiting": len(self._queues[slot.model]),
             }

@@ -122,7 +122,7 @@ Desde otro equipo, de momento, con un túnel SSH: `ssh -L 8000:127.0.0.1:8000 se
 Según [docs/etapa-4-diseno.md](docs/etapa-4-diseno.md):
 
 - `scheduler.py`: una cola por modelo de placa y turno exclusivo por placa (10 min, una prórroga de
-  5 min solo si nadie espera, salida por inactividad). Una placa no se entrega al siguiente hasta
+  5 min solo en los últimos 3 min y si nadie espera, salida por inactividad). Una placa no se entrega al siguiente hasta
   que termina su reinicio.
 - `jobs.py`: un hilo por placa, trabajos con dueño, un trabajo en curso por alumno, y una
   cerradura por placa: si el turno acaba mientras compila, el diseño se descarta y nunca se
@@ -136,7 +136,7 @@ Según [docs/etapa-4-diseno.md](docs/etapa-4-diseno.md):
 - `drl build-idle`: compila `examples/reposo.vhd` (todo apagado) para cada modelo y lo guarda en
   `work/idle/<modelo>.bit`; es lo que se carga al terminar cada turno. Sin él la placa conserva el
   último diseño y se avisa en el registro. Tarda unos 47 s por modelo con Vivado 2022.2.
-- `lab.toml`: `turn_s`, `extend_s`, `idle_timeout_s`, `queue_timeout_s`, `max_waiting` y
+- `lab.toml`: `turn_s`, `extend_s`, `extend_window_s`, `idle_timeout_s`, `queue_timeout_s`, `max_waiting` y
   `compile_slots` (ver `config/lab.example.toml`).
 - Cambia `create_app`: ahora recibe un `LabService`. `POST /api/jobs` ya no acepta elegir placa.
 

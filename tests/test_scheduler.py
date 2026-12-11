@@ -45,7 +45,7 @@ def test_first_user_gets_the_free_board_at_once():
     s, _, log = make()
     status = s.join("ana", "nexys4")
     assert status["state"] == "active" and status["board"] == "a"
-    assert status["remaining_s"] == 600 and status["can_extend"] is True
+    assert status["remaining_s"] == 600 and status["can_extend"] is False  # aún no hay ventana
     assert log["start"] == [("a", "ana")]
     assert s.require_board("ana") == "a"
 
@@ -164,21 +164,51 @@ def test_waiting_user_without_heartbeat_leaves_the_queue():
     assert s.status("carla")["position"] == 1
 
 
-def test_extension_is_single_and_only_without_queue():
-    s, _, _ = make()
+def run_for(s, clock, user, seconds, step=10, also=()):
+    """Deja pasar `seconds` con latidos del usuario (si no, perdería el turno por inactividad)."""
+    for _ in range(int(seconds / step)):
+        clock.advance(step)
+        for who in (user, *also):
+            s.status(who)
+        s.tick()
+
+
+def test_extension_is_only_available_in_the_last_three_minutes():
+    s, clock, _ = make()
     s.join("ana", "nexys4")
+    with pytest.raises(TurnConflict, match="últimos 3 minutos"):
+        s.extend("ana")  # nada más empezar: no vale
+    run_for(s, clock, "ana", 390)  # quedan 210 s
+    assert s.status("ana")["can_extend"] is False
+    with pytest.raises(TurnConflict, match="últimos 3 minutos"):
+        s.extend("ana")
+    run_for(s, clock, "ana", 60)  # quedan 150 s
+    assert s.status("ana")["can_extend"] is True
     status = s.extend("ana")
-    assert status["remaining_s"] == 900 and status["can_extend"] is False
+    assert status["remaining_s"] == 450 and status["can_extend"] is False
     with pytest.raises(TurnConflict, match="prórroga"):
         s.extend("ana")
-    s2, _, _ = make()
-    s2.join("ana", "nexys4")
-    s2.join("beto", "nexys4")
-    assert s2.status("ana")["can_extend"] is False
+
+
+def test_extension_is_refused_when_someone_waits():
+    s, clock, _ = make()
+    s.join("ana", "nexys4")
+    s.join("beto", "nexys4")
+    run_for(s, clock, "ana", 450, also=("beto",))
+    assert s.status("ana")["can_extend"] is False
     with pytest.raises(TurnConflict, match="esperando"):
-        s2.extend("ana")
+        s.extend("ana")
     with pytest.raises(NoTurn):
-        s2.extend("beto")
+        s.extend("beto")
+
+
+def test_someone_who_arrives_after_the_extension_waits_at_most_eight_minutes():
+    s, clock, _ = make()
+    s.join("ana", "nexys4")
+    run_for(s, clock, "ana", 420)  # quedan 180 s: justo en la ventana
+    s.extend("ana")
+    s.join("beto", "nexys4")
+    assert s.status("ana")["remaining_s"] <= 480
 
 
 def test_boards_are_shared_by_model():

@@ -52,6 +52,7 @@ class LabService:
             [(b.id, b.model) for b in config.boards],
             turn_s=config.turn_s,
             extend_s=config.extend_s,
+            extend_window_s=config.extend_window_s,
             idle_timeout_s=config.idle_timeout_s,
             queue_timeout_s=config.queue_timeout_s,
             max_waiting=config.max_waiting,

@@ -166,7 +166,13 @@ def test_turn_expiry_through_the_scheduler_thread_of_the_clock(lab_app):
 def test_extension_endpoint(lab_app):
     ana, beto = lab_app, lab_app.beto
     take_turn(ana)
-    assert ana.post("/api/turn/extend").json()["remaining_s"] == 900
+    assert ana.post("/api/turn/extend").status_code == 409  # todavía no está en la ventana
+    for _ in range(14):  # 420 s con latidos: quedan 180 s
+        ana.clock.now += 30
+        ana.get("/api/turn")
+        ana.service.scheduler.tick()
+    assert ana.get("/api/turn").json()["can_extend"] is True
+    assert ana.post("/api/turn/extend").json()["remaining_s"] == 480
     assert ana.post("/api/turn/extend").status_code == 409
     assert beto.post("/api/turn/extend").status_code == 403
 

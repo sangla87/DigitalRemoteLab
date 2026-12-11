@@ -11,7 +11,7 @@ Endpoints:
     GET    /api/turn         mi turno: none | waiting (posición) | active (tiempo restante). Es el
                              «latido» que mantiene vivo mi sitio: la página lo consulta cada 2 s
     POST   /api/turn         pide turno: {"model": "nexys4"}
-    POST   /api/turn/extend  prórroga única, solo si nadie espera
+    POST   /api/turn/extend  prórroga única: solo en los últimos 3 min del turno y si nadie espera
     DELETE /api/turn         termina el turno o sale de la cola
     POST   /api/jobs         (con turno) sube un VHDL de Digital (.vhd/.vhdl) o un .bit
     GET    /api/jobs/{id}    estado del trabajo (solo de su dueño)

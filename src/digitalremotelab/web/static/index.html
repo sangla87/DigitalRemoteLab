@@ -158,7 +158,8 @@ function renderTurn() {
       el("div", { id: "countdown", textContent: mmss(countdown) }),
       el("p", { className: "muted", textContent: turn.waiting ? `${turn.waiting} esperando después de ti.` : "Nadie espera." }));
     const row = el("div", { className: "row" });
-    const ext = el("button", { type: "button", className: "secondary", textContent: "Prorrogar 5 min", disabled: !turn.can_extend });
+    const ext = el("button", { type: "button", className: "secondary", textContent: "Prorrogar 5 min", disabled: !turn.can_extend,
+      title: "Solo en los últimos 3 minutos del turno, una vez y si nadie espera" });
     ext.addEventListener("click", async () => { const r = await turnCall("POST", "/api/turn/extend"); if (r) applyTurn(r); });
     const end = el("button", { type: "button", className: "secondary", textContent: "Terminar turno" });
     end.addEventListener("click", async () => { const r = await turnCall("DELETE", "/api/turn"); if (r) applyTurn(r); });

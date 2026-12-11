@@ -8,7 +8,9 @@ simuladas.
 
 - **Turno exclusivo por placa.** Quien tiene el turno sube diseños, recompila y mueve los controles.
   El resto solo ve el vídeo, el estado de los controles (solo lectura) y su posición en la cola.
-- **Duración:** 10 min. Una única prórroga de 5 min, y solo si nadie espera ese modelo.
+- **Duración:** 10 min. Una única prórroga de 5 min, que solo se puede pedir en los **últimos 3
+  minutos** del turno y si nadie espera ese modelo (así quien llega después espera como mucho 8
+  min, no 15: sin esa ventana, el primero podría pedirla nada más empezar).
 - **Varias placas, repartidas por modelo.** El alumno pide un modelo (Nexys 4, Nexys 4 DDR…); hay una
   cola por modelo y recibe la primera placa libre de ese modelo. Todo se prueba con placas
   simuladas; el laboratorio real tiene hoy una Nexys 4.
@@ -50,7 +52,7 @@ mismo flujo ya verificado: `drl build-idle` compila `examples/reposo.vhd` para c
 |---|---|---|
 | GET | `/api/turn` | estado de mi turno (y latido): `none`, `waiting` (posición) o `active` (placa, segundos restantes, si puedo prorrogar) |
 | POST | `/api/turn` `{"model": "nexys4"}` | pedir turno |
-| POST | `/api/turn/extend` | prórroga |
+| POST | `/api/turn/extend` | prórroga (solo en los últimos 3 min y sin cola) |
 | DELETE | `/api/turn` | terminar o salir de la cola |
 | GET | `/api/boards` | por placa: modelo y si está libre, ocupada o reiniciando; longitud de cada cola |
 | POST | `/api/jobs` | subir un diseño (exige turno) |
@@ -59,7 +61,7 @@ mismo flujo ya verificado: `drl build-idle` compila `examples/reposo.vhd` para c
 
 ## Configuración (`[lab]`)
 
-`turn_s = 600`, `extend_s = 300`, `idle_timeout_s = 120`, `queue_timeout_s = 30`, `max_waiting = 30`,
+`turn_s = 600`, `extend_s = 300`, `extend_window_s = 180`, `idle_timeout_s = 120`, `queue_timeout_s = 30`, `max_waiting = 30`,
 `compile_slots = 2`.
 
 ## Fuera de alcance

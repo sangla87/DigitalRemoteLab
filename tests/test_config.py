@@ -107,6 +107,8 @@ def test_missing_and_malformed_files(tmp_path):
 def test_turn_settings():
     config = parse_config({"lab": {"turn_s": 300, "extend_s": 60, "max_waiting": 5}})
     assert (config.turn_s, config.extend_s, config.max_waiting) == (300.0, 60.0, 5)
+    assert parse_config({"lab": {"extend_window_s": 90}}).extend_window_s == 90.0
+    assert parse_config({}).extend_window_s == 180.0
     assert parse_config({}).turn_s == 600.0 and parse_config({}).compile_slots == 2
     for bad in ({"turn_s": 0}, {"max_waiting": 0}, {"compile_slots": "2"}, {"turn_s": True}):
         with pytest.raises(ConfigError):
