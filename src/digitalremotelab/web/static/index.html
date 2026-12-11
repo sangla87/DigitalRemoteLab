@@ -250,7 +250,7 @@ function renderControls(state) {
   $("pulse").hidden = state.clock !== "manual";
   const usable = state.available && state.enabled && state.mine;
   $("ctl-set").disabled = !usable;
-  $("ctl-note").textContent = !state.available ? "Este laboratorio no tiene los controles virtuales configurados."
+  $("ctl-note").textContent = state.notice ? state.notice : !state.available ? "Este laboratorio no tiene los controles virtuales configurados."
     : !state.mine ? "Solo lectura: los controles de esta placa los mueve quien tiene el turno."
     : !state.enabled ? "Se activan al cargar un diseño VHDL (un .bit subido directamente no los admite)."
     : !state.connected ? "Sin conexión con la placa: se reintenta automáticamente…" : "";

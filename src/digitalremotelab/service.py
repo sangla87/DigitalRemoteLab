@@ -59,6 +59,9 @@ class LabService:
             on_end=self._turn_ended,
         )
 
+        for board_id, controls in self.controls.items():
+            controls.on_reconnect = lambda b=board_id: self._recover(b)
+
     # --- ciclo de vida -------------------------------------------------------------------------
 
     def start(self) -> None:
@@ -88,6 +91,26 @@ class LabService:
         return [{**b, "name": names[b["id"]]} for b in self.scheduler.boards()]
 
     # --- gestión de turnos ---------------------------------------------------------------------
+
+    def _recover(self, board_id: str) -> None:
+        """La UART volvió tras una caída (USB o alimentación): la FPGA ha perdido su diseño, pero
+        el alumno sigue con su turno. Se le vuelve a cargar su último diseño y se le avisa."""
+        controls = self.controls[board_id]
+        if self.scheduler.owner(board_id) is None:
+            return
+        controls.set_notice("La placa se ha reiniciado. Recargando tu diseño…")
+        try:
+            ok = self.manager.reprogram(board_id)
+        except DRLError as exc:
+            log.error("No se pudo recargar el diseño en %s: %s", board_id, exc)
+            ok = False
+        if self.scheduler.owner(board_id) is None:  # el turno acabó mientras tanto
+            return
+        controls.set_notice(
+            "La placa se desconectó y se ha vuelto a cargar tu diseño."
+            if ok
+            else "La placa se desconectó y no se pudo recargar tu diseño: vuelve a enviarlo."
+        )
 
     def _on_programmed(self, job) -> None:
         self.controls[job.board_id].on_programmed(job)

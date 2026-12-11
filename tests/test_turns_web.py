@@ -228,3 +228,50 @@ def test_build_idle_command_stores_one_bitstream_per_model(tmp_path, monkeypatch
     assert main(["--fake", "-c", "lab.toml", "build-idle"]) == 0
     assert (tmp_path / "work" / "idle" / "nexys4ddr.bit").exists()
     assert (tmp_path / "work" / "idle" / "nexys4.bit").exists()
+
+
+def _lost_board_power(service, board="a"):
+    """Simula desconectar y volver a conectar el USB: la UART cae y vuelve."""
+    transport = service.transports[board]
+    controls = service.controls[board]
+    transport.fail = True
+    end = time.monotonic() + 5
+    while controls.snapshot()["connected"] and time.monotonic() < end:
+        time.sleep(0.01)
+    assert not controls.snapshot()["connected"]
+    transport.fail = False
+
+
+def _wait(predicate, timeout=5):
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if predicate():
+            return True
+        time.sleep(0.01)
+    return False
+
+
+def test_the_student_design_is_reloaded_when_the_board_loses_power(lab_app):
+    ana = lab_app
+    take_turn(ana)
+    wait_job(ana, upload(ana, "c.vhd", STUDENT).json()["id"])
+    service = ana.service
+    programmed = len(service.programmer.programmed)
+    _lost_board_power(service)
+    assert _wait(lambda: len(service.programmer.programmed) == programmed + 1)
+    assert service.programmer.programmed[-1] == service.programmer.programmed[0]  # el mismo .bit
+    assert _wait(lambda: "vuelto a cargar" in ana.get("/api/controls").json()["notice"])
+
+
+def test_a_board_without_owner_is_not_reprogrammed_after_a_drop(lab_app):
+    ana = lab_app
+    take_turn(ana)
+    wait_job(ana, upload(ana, "c.vhd", STUDENT).json()["id"])
+    service = ana.service
+    ana.delete("/api/turn")
+    programmed = len(service.programmer.programmed)
+    service.controls["a"].reset("1khz", enabled=True)  # fuerza enviar sin dueño
+    _lost_board_power(service)
+    time.sleep(0.3)
+    assert len(service.programmer.programmed) == programmed
+    assert service.manager.reprogram("a") is False  # el turno acabó: ya no hay diseño suyo

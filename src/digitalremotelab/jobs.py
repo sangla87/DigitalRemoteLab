@@ -108,6 +108,7 @@ class JobManager:
         self._compile_slots = threading.BoundedSemaphore(compile_slots)
         self._executors: dict[str, ThreadPoolExecutor] = {}
         self._board_locks: dict[str, threading.Lock] = {}
+        self._last_bit: dict[str, Path] = {}  # último diseño cargado con éxito en cada placa
         self._max_queue = max_queue
         self._max_history = max_history
         self._on_programmed = on_programmed
@@ -174,10 +175,21 @@ class JobManager:
         with self._lock:
             return self._board_locks.setdefault(board_id, threading.Lock())
 
+    def reprogram(self, board_id: str) -> bool:
+        """Vuelve a cargar el último diseño de la placa (p. ej. tras perder la alimentación)."""
+        with self.board_lock(board_id):
+            with self._lock:
+                path = self._last_bit.get(board_id)
+            if path is None or not path.exists():
+                return False
+            _, result = self._lab.program(path, board_id)
+            return result.ok
+
     def cancel_board(self, board_id: str, reason: str = "El turno ha terminado.") -> None:
         """Cancela los trabajos de la placa: los pendientes no se ejecutan; los que compilan, se
         descartan al terminar."""
         with self._lock:
+            self._last_bit.pop(board_id, None)  # lo que haya en la placa ya no es de nadie
             for job in self._jobs.values():
                 if job.board_id == board_id and job.state in _ACTIVE_STATES:
                     job.cancelled = True
@@ -279,5 +291,7 @@ class JobManager:
                 self._set(job, state=JobState.ERROR, errors=[result.error or "Fallo al programar."])
                 return
             self._set(job, state=JobState.DONE)
+            with self._lock:
+                self._last_bit[job.board_id] = bitstream
             if self._on_programmed:
                 self._on_programmed(job)

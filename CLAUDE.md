@@ -15,7 +15,8 @@ Etapa 3 (controles virtuales por UART) en la rama `etapa-3`: diseño aprobado
 (`docs/etapa-3-diseno.md`), UART comprobada con la Nexys 4 (`docs/etapa-3-verificacion-uart.md`:
 canal B `if01` = UART, canal A `if00` = JTAG, a la vez) y código verificado con Vivado, placa y
 cámara reales (09/12/2026, `docs/etapa-3-verificacion.md`); reconexión del USB y botones físicos
-comprobados el 11/12/2026 (al reconectar, la FPGA pierde el diseño y la web aún no lo detecta).
+comprobados el 11/12/2026. Al reconectar el USB la FPGA pierde el diseño: el servidor ya recarga el
+último del alumno con turno (escrito con hardware simulado, falta comprobarlo con la placa).
 
 Etapa 4 (turnos, sesiones y varias placas) en la rama `etapa-4`: diseño en `docs/etapa-4-diseno.md`,
 verificada con Vivado, la Nexys 4 y la cámara (10/12/2026, `docs/etapa-4-verificacion.md`); el

@@ -140,144 +140,19 @@ Según [docs/etapa-4-diseno.md](docs/etapa-4-diseno.md):
   `compile_slots` (ver `config/lab.example.toml`).
 - Cambia `create_app`: ahora recibe un `LabService`. `POST /api/jobs` ya no acepta elegir placa.
 
+### Recuperación tras una caída del USB (etapa 4, pendiente de comprobar con la placa real)
+
+La Nexys 4 se alimenta por el USB: si se suelta el cable, la FPGA pierde el diseño (está en SRAM).
+`Controls` detecta que la UART vuelve tras una caída con un diseño cargado y avisa al servicio
+(`on_reconnect`); `LabService` vuelve a cargar el último `.bit` del alumno con turno
+(`JobManager.reprogram`, bajo la cerradura de la placa) y el panel de controles muestra el aviso.
+Sin turno no se hace nada. `drl serve` también se cierra ya en unos 3 s con la página abierta.
+
 ### Pendiente
 
-- Al desconectar y reconectar el USB, la Nexys 4 pierde el diseño (se alimenta por el USB), pero
-  la web no se entera: sigue diciendo «Listo» y el turno continúa con la placa sin configurar. Al
-  volver la UART tras un fallo, el servidor debería volver a cargar el último `.bit` del alumno (o
-  el reposo) y avisar en la página (ver (j) en [docs/etapa-3-verificacion.md](docs/etapa-3-verificacion.md)).
-- Con la página abierta, `drl serve` no termina con SIGTERM (uvicorn espera a que se cierren el
-  vídeo y el WebSocket).
-- Verificar también la Nexys 4 DDR con hardware real cuando esté disponible (la etapa 1 se ha
-  verificado solo con la Nexys 4).
-- Etapa 2, despliegue: límite de memoria y usuario sin privilegios para Vivado, y política de
-  limpieza de `work/` (ver «Pendiente de resolver» en
-  [docs/etapa-2-verificacion.md](docs/etapa-2-verificacion.md)).
-- Mientras `drl serve` está en marcha tiene la cámara abierta: `drl snapshot` y
-  `drl compile --snapshot` fallan hasta pararlo.
-- Acceso de los alumnos sin VPN ni acceso directo al servidor (proxy inverso o máquina
-  intermedia, y LTI 1.3 desde el aula virtual): a consultar con informática.
-- Etapa 4: si un turno acaba mientras compila, Vivado sigue hasta el final y el siguiente alumno
-  de esa placa espera a que termine (observaciones en
-  [docs/etapa-4-verificacion.md](docs/etapa-4-verificacion.md)). Etapa 5 (ver tabla) y las
-  decisiones abiertas (ver "Decisiones de diseño").
-- Estudiar, como etapa opcional y aparte, un flujo abierto (Yosys + nextpnr-xilinx, vía openXC7)
-  para Artix-7 que evite depender de Vivado.
-
-## Cómo funcionará
-
-```
-Alumno (navegador)
-   │   VHDL de Digital  (o un .bit ya generado)
-   ▼
-Servidor web ── turnos ── compilación Vivado ──► .bit
-   │                                              │
-   │  controles virtuales (WebSocket)             ▼
-   ▼                                      openFPGALoader (JTAG)
-UART (FT2232, canal B) ──► receptor en la placa ◄── Placa FPGA
-                                                  ▲
-Vídeo en vivo (MJPEG) ◄───────── webcam ──────────┘
-```
-
-## Requisitos
-
-- Servidor con Ubuntu 22.04 y Python 3.10 o superior.
-- [openFPGALoader](https://github.com/trabucayre/openFPGALoader) (se compila desde su repositorio).
-- Vivado 2022.2 en `/tools/Xilinx/Vivado/2022.2` (para generar `.bit`; la etapa 1 solo carga).
-- Una placa de la tabla de arriba y una webcam USB compatible con V4L2 (UVC).
-- Opcional: GHDL, para ejecutar la simulación del diseño de prueba en los tests.
-
-## Instalación
-
-La guía completa, con la preparación de la placa, los permisos USB y la compilación de
-`openFPGALoader`, está en [docs/etapa-1-verificacion.md](docs/etapa-1-verificacion.md). Resumen:
-
-```bash
-git clone https://github.com/sangla87/DigitalRemoteLab.git
-cd DigitalRemoteLab
-python3 -m venv .venv && . .venv/bin/activate
-pip install -e ".[camera]"          # sin la cámara: pip install -e .
-cp config/lab.example.toml config/lab.toml
-```
-
-## Configuración
-
-Copia `config/lab.example.toml` a `config/lab.toml` (no se sube a git). La ruta también puede
-indicarse con `drl -c RUTA` o con la variable `DRL_CONFIG`. Lo más importante:
-
-- `model` en `[lab]` (y opcionalmente por placa): `nexys4ddr`, `nexys4` o `zybo_z7_10`.
-- `ftdi_serial` de cada placa: necesario cuando hay varias conectadas. `drl devices` lo muestra.
-- `device` de la cámara: mejor una ruta estable de `/dev/v4l/by-id/` que un índice.
-- `vivado_dir`: ruta de Vivado (por defecto `/tools/Xilinx/Vivado/2022.2`).
-
-## Uso
-
-```bash
-drl doctor                                   # comprueba el servidor
-drl devices                                  # placas USB (con su nº de serie) y cámaras
-drl boards                                   # placas configuradas y modelos soportados
-drl info test_board.bit                      # valida un .bit contra la placa y muestra su cabecera
-drl detect                                   # detecta la FPGA conectada
-drl program test_board.bit                   # carga el .bit en la placa
-drl program test_board.bit --snapshot f.jpg  # lo carga y guarda una foto
-drl snapshot -o foto.jpg                     # solo la foto
-drl program test_board.bit -b nexys2         # elige la placa configurada con id nexys2
-```
-
-Para generar un `.bit` de prueba para la Nexys (necesita Vivado):
-
-```bash
-source /tools/Xilinx/Vivado/2022.2/settings64.sh
-vivado -mode batch -nojournal -nolog -source scripts/build_test_bitstream.tcl -tclargs nexys4ddr
-drl program build/nexys4ddr/test_board.bit --snapshot foto.jpg
-```
-
-Con `--fake` (por ejemplo `drl --fake program x.bit`) se usan una placa y una cámara simuladas,
-útil para desarrollar sin hardware. `drl` devuelve 0 si todo va bien y 1 si hay un error, con un
-mensaje claro en español.
-
-## Desarrollo
-
-```bash
-pip install -e ".[dev,camera]"
-pytest                    # tests con hardware simulado
-ruff check . && ruff format .
-DRL_SAMPLE_BIT=ruta/al/Contadores.bit pytest   # incluye la prueba con un .bit real
-```
-
-Cada etapa se desarrolla en una rama `etapa-N` y se integra en `main` mediante un pull request.
-El hardware real siempre va detrás de interfaces (`Programmer`, `Camera`) con versiones
-simuladas, de modo que la lógica de turnos, la API y la web se puedan probar sin placa. El trabajo
-con la placa real desde el servidor, con Claude Code, está explicado en
-[docs/trabajar-con-claude-code.md](docs/trabajar-con-claude-code.md) y sus reglas en
-[CLAUDE.md](CLAUDE.md).
-
-```
-src/digitalremotelab/   código del paquete
-tests/                  tests automáticos
-config/                 plantilla de configuración
-hdl/test_board/         diseño de prueba, banco de pruebas y restricciones por placa
-scripts/                scripts de Vivado
-udev/                   regla udev para el JTAG de las placas Digilent (FTDI)
-docs/                   documentación y listas de verificación
-```
-
-## Decisiones de diseño
-
-- **Quién compila.** Los alumnos exportan VHDL desde Digital y el servidor genera el `.bit` con
-  Vivado (más rápido que MyApps y sin instalar nada). La subida directa de un `.bit` se mantiene
-  como vía alternativa.
-- **Placa.** Configurable por modelo. Se prevé usar la Nexys 4 (Artix-7 100T), que además trae
-  display de 7 segmentos de 8 dígitos, 16 LEDs y 16 interruptores. Se descarta la Basys 2
-  (Spartan-3E: sin soporte de Vivado ni de herramientas abiertas).
-- **Cargador.** `openFPGALoader` en lugar de Vivado Lab: ligero y sin licencia. La etapa 1 sirve
-  para confirmar que funciona bien con la placa elegida.
-- **Cámara.** Webcam USB (UVC) vía OpenCV; vídeo MJPEG en la web por su sencillez.
-- **Acceso.** Inicialmente solo desde la red de la universidad. Más adelante, VPN o aula
-  virtual, para lo que se necesitará la colaboración del servicio de informática.
-- **Herramientas abiertas.** Yosys + nextpnr-xilinx (openXC7) cubren Artix-7, pero son
-  experimentales: se valorarán como etapa aparte, tras tener funcionando el flujo con Vivado.
-
+- Pérdida de la placa por el USB: ya se recarga el diseño del alumno cuando la UART vuelve tras
+  una caída (ver abajo); falta comprobarlo con la placa real. Para un `.bit` subido directamente
+  no hay UART con la que detectar la caída, así que no se recupera.
 ### Decisiones abiertas
 
 - **Convención de nombres de puertos.** Digital exporta una entidad `main` con los puertos que

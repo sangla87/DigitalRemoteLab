@@ -172,3 +172,47 @@ def test_serial_transport_reports_a_missing_port():
     pytest.importorskip("serial")
     with pytest.raises(ControlsError, match="UART"):
         SerialTransport("/dev/serial/by-id/no-existe").write(b"\x00")
+
+
+def test_reconnect_after_a_drop_fires_the_callback_once():
+    controls, transport = make()
+    calls = []
+    controls.on_reconnect = lambda: calls.append(1)
+    controls.reset("1khz")
+    controls.start()
+    try:
+        assert wait_until(lambda: controls.snapshot()["connected"])
+        transport.fail = True
+        assert wait_until(lambda: controls.snapshot()["connected"] is False)
+        transport.fail = False
+        assert wait_until(lambda: calls)
+        time.sleep(0.15)
+        assert calls == [1]  # una sola vez, no en cada reenvío
+    finally:
+        controls.stop()
+
+
+def test_a_failure_before_the_first_connection_is_not_a_recovery():
+    controls, transport = make()
+    calls = []
+    controls.on_reconnect = lambda: calls.append(1)
+    transport.fail = True
+    controls.reset("1khz")  # nunca llegó a conectar: el diseño se acaba de cargar
+    controls.start()
+    try:
+        time.sleep(0.1)
+        transport.fail = False
+        assert wait_until(lambda: controls.snapshot()["connected"])
+        time.sleep(0.1)
+        assert calls == []
+    finally:
+        controls.stop()
+
+
+def test_notice_is_shown_and_cleared_by_a_new_design():
+    controls, _ = make()
+    controls.reset("1khz")
+    controls.set_notice("hola")
+    assert controls.snapshot()["notice"] == "hola"
+    controls.reset("1khz")
+    assert controls.snapshot()["notice"] == ""

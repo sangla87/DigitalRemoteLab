@@ -213,7 +213,9 @@ def _cmd_serve(lab: Lab, args: argparse.Namespace) -> int:
                 file=sys.stderr,
             )
     app = create_app(LabService(lab, streams, controls))
-    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    # El vídeo y los controles son conexiones largas: sin límite, Ctrl+C esperaría a que las
+    # cierre el navegador.
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info", timeout_graceful_shutdown=3)
     return 0
 
 

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -131,6 +132,11 @@ class Controls:
         self._state = ControlState()
         self._enabled = False
         self._connected = False
+        self._dropped = False  # la UART se cayó con un diseño cargado y aún no ha vuelto
+        self._notice = ""  # aviso para el alumno (p. ej. «se recargó tu diseño»)
+        # Se llama (en otro hilo) cuando la UART vuelve tras una caída con un diseño cargado: la
+        # placa se ha quedado sin alimentación y sin diseño (la FPGA lo guarda en SRAM).
+        self.on_reconnect: Callable[[], None] | None = None
         self._version = 0
         self._stop = threading.Event()
         self._wake = threading.Event()
@@ -152,7 +158,12 @@ class Controls:
     def snapshot(self) -> dict:
         with self._lock:
             data = self._state.to_dict()
-            data.update(available=self.available, enabled=self._enabled, connected=self._connected)
+            data.update(
+                available=self.available,
+                enabled=self._enabled,
+                connected=self._connected,
+                notice=self._notice,
+            )
             return data
 
     # --- cambios -------------------------------------------------------------------------------
@@ -181,7 +192,15 @@ class Controls:
         """Estado inicial de un diseño recién cargado: todo a cero y el modo de reloj elegido."""
         with self._lock:
             self._enabled = enabled
+            self._dropped = False
+            self._notice = ""
         self._update(replace=ControlState(clock=clock))
+
+    def set_notice(self, text: str) -> None:
+        """Aviso que la página muestra junto a los controles (vacío para quitarlo)."""
+        with self._lock:
+            self._notice = text
+            self._version += 1
 
     def on_programmed(self, job) -> None:
         """Se llama al terminar de cargar un diseño (ver `JobManager`)."""
@@ -220,14 +239,22 @@ class Controls:
             with self._lock:
                 if self._connected:
                     log.warning("%s Se reintenta en segundo plano.", exc)
+                    self._dropped = True
                 self._connected = False
                 self._version += 1
             return False
+        recovered = None
         with self._lock:
             if not self._connected:
                 log.info("UART de los controles conectada.")
                 self._version += 1
             self._connected = True
+            if self._dropped:
+                self._dropped = False
+                recovered = self.on_reconnect
+        if recovered is not None:
+            log.warning("La UART volvió tras una caída: la placa ha perdido su diseño.")
+            threading.Thread(target=recovered, name="drl-recover", daemon=True).start()
         return True
 
     def start(self) -> None:

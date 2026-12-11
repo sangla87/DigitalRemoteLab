@@ -104,7 +104,12 @@ contaba. Santiago desconectó el USB, esperó ~10 s y lo volvió a conectar.
     controles activos y conectados, y la placa sigue «ocupada» con su turno. Pero en el vídeo la
     placa está apagada y los controles no hacen nada. Tendría que volver a enviar el diseño (y
     recompilar) sin que nada se lo diga.
-  - **Qué debería hacer el servidor:** tratar la vuelta de la UART tras un fallo como un reinicio
+  - **Arreglo (11/12/2026, probado con hardware simulado; falta comprobarlo con la placa real):**
+    `Controls` avisa cuando la UART vuelve tras una caída, y `LabService` recarga el último `.bit`
+    del alumno con turno y lo avisa en el panel. Sin turno no hace nada. Para comprobarlo: repetir
+    la desconexión del USB con un turno activo y ver que el contador vuelve solo en unos segundos
+    y que el panel dice «se ha vuelto a cargar tu diseño».
+  - **Qué debería hacer el servidor (planteamiento original):** tratar la vuelta de la UART tras un fallo como un reinicio
     de la placa.
     - Marcar el diseño cargado como perdido.
     - Si hay un turno activo, volver a cargar el último `.bit` del alumno, que se guarda en
